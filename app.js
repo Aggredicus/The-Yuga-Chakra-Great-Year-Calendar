@@ -1,5 +1,7 @@
 import {
   torque,
+  agreement,
+  solstice,
   moonView,
   lunarCoordinates,
   lunarPoint,
@@ -72,7 +74,7 @@ function jumpAge(dir) {
     b = y;
   do {
     a = b;
-    b = clamp(a + dir * 10, -25000, 29000);
+    b = clamp(a + dir * 10, -198000, 202000);
     if (a === b) {
       txt("legend", "No crossing within the displayed range.");
       return;
@@ -83,7 +85,7 @@ function jumpAge(dir) {
     if (age(c) === base) a = c;
     else b = c;
   }
-  y = clamp(b + dir * 0.002, -25000, 29000);
+  y = clamp(b + dir * 0.002, -198000, 202000);
   select(3);
 }
 let chartStart = NaN,
@@ -155,9 +157,9 @@ function advance(step) {
     b = y,
     total = 0,
     prior = initial;
-  while (b < 29000 && total < step) {
+  while (b < 202000 && total < step) {
     a = b;
-    b = Math.min(b + 100, 29000);
+    b = Math.min(b + 100, 202000);
     let here = model(b).ph;
     total += mod(here - prior);
     prior = here;
@@ -245,7 +247,52 @@ function lunarReadings(camera) {
   }
   txt("landmarkInfo", text);
 }
+on("solstice", () => {
+  y = solstice;
+  select(3);
+});
+function precision() {
+  $("confidence").hidden = !deep();
+  if (!deep()) return;
+  const { near, grid, count, delta, peak, sigma } = agreement(y);
+  const fmt = (v) =>
+    v === 0
+      ? "0″"
+      : v < 0.001
+        ? Number((v * 1000).toPrecision(3)) + " mas"
+        : v < 60
+          ? Number(v.toPrecision(3)) + "″"
+          : Number((v / 3600).toPrecision(3)) + "°";
+  const elapsed = y - solstice;
+  stats("precision", [
+    [
+      "From Dec 2026",
+      Math.abs(elapsed) < 0.00001
+        ? "Reference"
+        : (elapsed > 0 ? "+" : "−") +
+          Math.abs(elapsed).toLocaleString("en-US", {
+            maximumFractionDigits: 3,
+          }) +
+          " yr",
+    ],
+    ["Tilt gap · J" + grid, fmt(Math.abs(delta))],
+    ["Peak model gap", "±" + fmt(peak)],
+    ["Spread · σ", sigma === null ? "One sample" : fmt(sigma)],
+  ]);
+  txt(
+    "series",
+    "Vondrák vs " +
+      (near
+        ? "IAU 2006 · 10-year grid from J2030. Shared inputs can make gaps tiny."
+        : "La2004 · 1,000-year grid from J2000.") +
+      " " +
+      count +
+      (count === 1 ? " sample" : " samples") +
+      " through the nearest grid point. Units are degrees, arcseconds (″) or milliarcseconds (mas).",
+  );
+}
 function redraw() {
+  precision();
   let s = model(y),
     date = new Date(ms),
     sys = deep() ? null : system(date),
@@ -298,7 +345,15 @@ function redraw() {
   stats("angles", [
     [
       "March equinox",
-      frame === 0 ? "IAU region" : angle(mod(-off, 30)) + " " + a,
+      frame === 0
+        ? "IAU region"
+        : (mod(-off, 30) >= 29.9995
+            ? ">29.999°"
+            : mod(-off, 30) > 0 && mod(-off, 30) < 0.0005
+              ? "<0.001°"
+              : angle(mod(-off, 30))) +
+          " " +
+          a,
     ],
     ["West from J2000", angle(phase)],
     ["Mean obliquity", angle(Math.acos(dot(s.p, s.e)) / D)],
@@ -361,8 +416,8 @@ function redraw() {
   if (document.activeElement !== $("year")) $("year").value = +y.toFixed(3);
   let t = $("scrub");
   if (deep()) {
-    t.min = -25000;
-    t.max = 29000;
+    t.min = -198000;
+    t.max = 202000;
     t.step = 0.01;
     t.value = y;
   } else {
@@ -393,7 +448,7 @@ function redraw() {
         "Drag to orbit Earth. The mint axis marks north and the gold line marks the equator. The slider spans one calendar year.",
         "One lunar month, sampled in equal time steps. Turn off guides to hide location markers.",
         "One heliocentric year. Earth and Moon share a marker at this scale. Switch to Lunar orbit to separate them.",
-        "The gold ray tracks the March equinox past 30° marks. Drag to inspect the pole over 54,000 years.",
+        "The gold ray tracks the March equinox past 30° marks. Drag to inspect the pole over 400,000 years.",
         !tracking
           ? "Free camera. The percentage is Earth’s view. Select View from Earth to resume tracking."
           : camera?.altitude == null
@@ -458,6 +513,7 @@ function select(i) {
         [250, "250 yr/s"],
         [1000, "1,000 yr/s"],
         [2500, "2,500 yr/s"],
+        [10000, "10,000 yr/s"],
       ]
     : [
         [1, "Real time"],
@@ -537,7 +593,7 @@ $("scrub").oninput = (e) => {
 };
 $("year").onchange = (e) => {
   if (e.target.value) {
-    y = clamp(+e.target.value, -25000, 29000);
+    y = clamp(+e.target.value, -198000, 202000);
     select(3);
     e.target.value = y;
   }
@@ -573,8 +629,8 @@ function tick(now) {
     let dt = Math.min((now - prev) / 1000, 0.15) * run * number("rate");
     prev = now;
     if (deep()) {
-      y = clamp(y + dt, -25000, 29000);
-      if (y === -25000 || y === 29000) run = 0;
+      y = clamp(y + dt, -198000, 202000);
+      if (y === -198000 || y === 202000) run = 0;
     } else {
       ms = clamp(ms + dt * 1000, min, max);
       y = epoch(ms);

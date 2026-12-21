@@ -179,8 +179,8 @@ function sphere(ctx, rad, P, X, L, k, lunar, moving) {
   ctx.drawImage(globe, -rad, -rad, 2 * rad, 2 * rad);
 }
 const polePath = Array.from(
-  { length: 1081 },
-  (_, i) => model(-25000 + 50 * i).p,
+  { length: 4001 },
+  (_, i) => model(-198000 + 100 * i).p,
 );
 export function draw(
   cv,

@@ -17,8 +17,7 @@ const $ = (id) => document.getElementById(id),
   unit = (a) => mul(a, 1 / Math.hypot(...a)),
   mix = (a, b, t) => sum(mul(a, cos(t)), mul(b, sin(t))),
   clamp = (n, a, b) => Math.max(a, Math.min(n, b));
-const home = 2026.9692013709534,
-  offs = [0, 23.8570923254552, 24.740299966181283, 0],
+const offs = [0, 23.8570923254552, 24.740299966181283, 0],
   names =
     "Aries Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces".split(
       " ",
@@ -38,7 +37,7 @@ Object.assign(lookup, {
   Hya: "Hydra",
 });
 function model(t) {
-  let v = (t + 25020) / 10,
+  let v = (t + 198020) / 10,
     i = floor(v),
     u = v - i,
     a = samples[i - 1],
@@ -381,4 +380,35 @@ export function sunlight(shadow, distance) {
     r * r * acos(clamp((distance - x) / r, -1, 1)) -
     distance * sqrt(Math.max(0, s * s - x * x));
   return clamp(1 - overlap / (Math.PI * s * s), 0, 1);
+}
+
+import nearDeltas from "./near-deltas.json" with { type: "json" };
+import farDeltas from "./tilt-deltas.json" with { type: "json" };
+export const solstice = epoch(Date.UTC(2026, 11, 21, 20, 50));
+// Compare actual grid epochs only. Independent series are never pooled.
+export function agreement(year) {
+  const near = year >= 1000 && year <= 3000;
+  const values = near ? nearDeltas : farDeltas,
+    step = near ? 10 : 1000;
+  const first = Math.round((solstice - 2000) / step);
+  const last = Math.round((year - 2000) / step);
+  const mid = (values.length - 1) / 2;
+  const window = values.slice(
+    mid + Math.min(first, last),
+    mid + Math.max(first, last) + 1,
+  );
+  const mean = window.reduce((a, b) => a + b, 0) / window.length;
+  return {
+    near,
+    grid: 2000 + last * step,
+    count: window.length,
+    delta: values[mid + last],
+    peak: Math.max(...window.map(Math.abs)),
+    sigma:
+      window.length < 2
+        ? null
+        : Math.sqrt(
+            window.reduce((a, b) => a + (b - mean) ** 2, 0) / window.length,
+          ),
+  };
 }

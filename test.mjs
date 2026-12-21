@@ -12,7 +12,7 @@ import {
   dot,
 } from "./sky.mjs";
 const near = (a, b, t) => assert.ok(Math.abs(a - b) < t, a + " vs " + b);
-for (let y = -25000; y <= 29000; y += 63.45) {
+for (let y = -198000; y <= 202000; y += 63.45) {
   let s = model(y);
   near(dot(s.p, s.q), 0, 1e-10);
   near(dot(s.e, s.q), 0, 1e-10);
@@ -118,7 +118,7 @@ for (const solar of [true, false]) {
   orbitGuide(new Date("2099-01-01"), solar);
   assert.deepEqual(orbitGuide(new Date(boundary - 1), solar), before);
 }
-for (let year = -25000; year <= 29000; year += 100) {
+for (let year = -198000; year <= 202000; year += 100) {
   const { e } = model(year);
   for (let i = 0; i < 360; i += 30) {
     const p = ringPoint(e, i * D);
@@ -258,3 +258,12 @@ for (const [time, kind] of [
 console.log(
   "DE421 lunar axes, local zenith, landmarks and March 2026 eclipse passed",
 );
+import { agreement, solstice } from "./sky.mjs";
+assert.equal(agreement(solstice).sigma, null);
+for (const epoch of [-198000, 1000, 3000, 202000]) {
+  const a = agreement(epoch);
+  assert.ok(a.sigma > 0 && a.sigma <= a.peak && a.peak >= Math.abs(a.delta));
+  assert.ok(Number.isFinite(model(epoch + 0.5).ph + model(epoch - 0.5).ph));
+}
+near(agreement(-198000).delta, 974.0839, 0.001);
+near(agreement(202000).delta, -468.10628, 0.001);
