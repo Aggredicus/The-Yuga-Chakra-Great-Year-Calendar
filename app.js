@@ -1,5 +1,6 @@
 import {
   torque,
+  moonView,
   A,
   AU,
   day,
@@ -34,7 +35,8 @@ const min = Date.UTC(1900, 0),
   max = Date.UTC(2101, 0) - 1;
 let ms = Date.now(),
   y = epoch(ms),
-  view = 0,
+  view = 3,
+  tracking = false,
   run = 0,
   az,
   el,
@@ -176,6 +178,17 @@ function sunPosition(sys, s, off) {
   const v = mod(Math.atan2(dot(r, cross(s.e, s.q)), dot(r, s.q)) / D - off);
   return [["Sun · sidereal", angle(v % 30) + " " + names[Math.floor(v / 30)]]];
 }
+function site() {
+  const lat = number("lat"),
+    lon = number("lon"),
+    height = number("height");
+  return Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180 &&
+    height >= -500 &&
+    height < 10000
+    ? new A.Observer(lat, lon, height)
+    : null;
+}
 function redraw() {
   let s = model(y),
     date = new Date(ms),
@@ -183,7 +196,25 @@ function redraw() {
     off = offsets(y, s)[frame],
     a = age(y, s);
   forces(sys);
-  draw($("cv"), view, sys, s, date, az, el, zoom, big, !!run || !!drag, grid);
+  const camera = view === 4 ? moonView(sys, date, site()) : null;
+  if (camera && tracking) {
+    az = camera.az;
+    el = camera.el;
+  }
+  draw(
+    $("cv"),
+    view,
+    sys,
+    s,
+    date,
+    az,
+    el,
+    zoom,
+    big,
+    !!run || !!drag,
+    grid,
+    camera,
+  );
   let phase = s.ph,
     rate = mod(model(y + 0.5).ph - model(y - 0.5).ph) * 3600;
   txt(
@@ -227,8 +258,13 @@ function redraw() {
       ["Sun · tropical", angle(sys.sun)],
       ...sunPosition(sys, s, off),
       [
-        "Moon lit",
-        (100 * A.Illumination("Moon", date).phase_fraction).toFixed(1) + "%",
+        camera?.altitude != null
+          ? "Moon lit · observer"
+          : "Moon lit · geocentric",
+        (
+          100 *
+          (camera?.fraction ?? A.Illumination("Moon", date).phase_fraction)
+        ).toFixed(1) + "%",
       ],
       [
         "Tides · Moon / Sun",
@@ -277,18 +313,29 @@ function redraw() {
         : deep()
           ? "MEAN POLE"
           : view === 4
-            ? "LUNAR STUDY"
+            ? tracking
+              ? "EARTH VIEW"
+              : "FREE VIEW"
             : "TRUE SCALE"),
   );
   txt(
     "motion",
-    notice ||
+    (notice ? notice + " " : "") +
       [
         "Drag to orbit Earth. The mint axis marks north and the gold line marks the equator. The slider spans one calendar year.",
         "One lunar month, sampled in equal time steps. Turn off guides to hide location markers.",
         "One heliocentric year. Earth and Moon share a marker at this scale. Switch to Lunar orbit to separate them.",
-        "Scrub 54,000 Julian years. Drag to inspect the moving pole from above or from the side.",
-        "Sunlit hemisphere at the selected time. Surface markings are illustrative.",
+        "The gold ray tracks the March equinox past 30° marks. Drag to inspect the pole over 54,000 years.",
+        !tracking
+          ? "Free camera. The percentage is Earth’s view. Select View from Earth to resume tracking."
+          : camera?.altitude == null
+            ? "Earth center · Check the coordinates under Observe to restore the surface view."
+            : (100 * camera.fraction).toFixed(1) +
+              "% lit · " +
+              (camera.altitude < 0
+                ? "Below horizon"
+                : "Altitude " + camera.altitude.toFixed(1) + "°") +
+              " · Ecliptic north up. Change location in Observe.",
       ][view],
   );
   txt("play", run === 1 ? "Pause" : "Play");
@@ -298,18 +345,12 @@ function redraw() {
   txt("bulge", big ? "True shape" : "Show bulge ×35");
 }
 function fit() {
-  let light = deep() ? [1, -0.5] : system(new Date(ms)).earth.map((x) => -x);
-  az =
-    view === 0
-      ? Math.atan2(light[1], light[0]) + 0.83
-      : view === 3
-        ? -0.96
-        : view === 4
-          ? Math.atan2(
-              system(new Date(ms)).moon[1],
-              system(new Date(ms)).moon[0],
-            ) + Math.PI
-          : -1.2;
+  tracking = view === 4;
+  az = view === 3 ? -0.96 : -1.2;
+  if (view === 0) {
+    const [x, y] = system(new Date(ms)).earth;
+    az = Math.atan2(-y, -x) + 0.83;
+  }
   el = [0.25, 0.96, 0.94, 0.52, 0.02][view];
   zoom = 1;
 }
@@ -327,9 +368,12 @@ function select(i) {
   }
   view = i;
   fit();
-  Array.from($("tabs").children).forEach((b, n) =>
-    b.classList.toggle("sel", i === n),
-  );
+  for (const b of $("tabs").children) {
+    const selected = i === +b.dataset.view;
+    b.classList.toggle("sel", selected);
+    b.setAttribute("aria-pressed", selected);
+  }
+  $("fromEarth").hidden = i !== 4;
   $("bulge").hidden = i !== 0 && i !== 3;
   $("guide").hidden = i === 4;
   const rates = deep()
@@ -354,7 +398,7 @@ function select(i) {
   $("rate").selectedIndex = [2, 3, 5, 3, 3][view];
   redraw();
 }
-Array.from($("tabs").children).forEach((b, i) => (b.onclick = () => select(i)));
+for (const b of $("tabs").children) b.onclick = () => select(+b.dataset.view);
 on("play", () => {
   run = run === 1 ? 0 : 1;
   prev = performance.now();
@@ -374,7 +418,13 @@ on("home", () => {
   fit();
   redraw();
 });
+on("fromEarth", () => {
+  notice = "";
+  fit();
+  redraw();
+});
 on("top", () => {
+  tracking = false;
   el = 1.57;
   redraw();
 });
@@ -426,6 +476,9 @@ cv.onpointerdown = (e) => {
 };
 cv.onpointermove = (e) => {
   if (drag) {
+    if (tracking && Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 4)
+      return;
+    tracking = false;
     az = drag[2] - (e.clientX - drag[0]) * 0.009;
     el = clamp(drag[3] + (e.clientY - drag[1]) * 0.009, -1.57, 1.57);
     redraw();
@@ -458,7 +511,7 @@ document.onvisibilitychange = () => {
     redraw();
   }
 };
-select(0);
+select(3);
 requestAnimationFrame(tick);
 let record;
 function compare() {
@@ -482,6 +535,7 @@ function compare() {
   );
 }
 function update() {
+  if (view === 4) redraw();
   let t = new Date($("date").value + "Z"),
     lat = number("lat"),
     lon = number("lon"),
@@ -489,14 +543,7 @@ function update() {
   record = null;
   $("save").disabled = $("show").disabled = true;
   for (let id of ["targets", "rise", "checks", "pair", "local"]) txt(id, "");
-  if (!(
-    t >= min &&
-    t <= max &&
-    Math.abs(lat) <= 90 &&
-    Math.abs(lon) <= 180 &&
-    height >= -500 &&
-    height < 10000
-  )) {
+  if (!(t >= min && t <= max && site())) {
     txt(
       "local",
       "Check date and location. Use 1900–2100 and height −500 to 9999 m.",
@@ -633,7 +680,7 @@ on("gps", () => {
 on("show", () => {
   ms = Date.parse(record.utc);
   y = epoch(ms);
-  select(0);
+  select(view === 4 ? 4 : 0);
   window.scrollTo(0, 0);
 });
 on("save", () => {

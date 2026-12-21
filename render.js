@@ -1,5 +1,7 @@
 import {
   A,
+  orbitGuide,
+  ringPoint,
   D,
   T,
   AU,
@@ -166,10 +168,24 @@ function sphere(ctx, rad, P, X, L, k, lunar, moving) {
   gc.putImageData(buf, 0, 0);
   ctx.drawImage(globe, -rad, -rad, 2 * rad, 2 * rad);
 }
-let orbit = [],
-  last = "",
-  polePath = Array.from({ length: 1081 }, (_, i) => model(-25000 + 50 * i).p);
-export function draw(cv, view, sys, s, date, az, el, zoom, big, moving, grid) {
+const polePath = Array.from(
+  { length: 1081 },
+  (_, i) => model(-25000 + 50 * i).p,
+);
+export function draw(
+  cv,
+  view,
+  sys,
+  s,
+  date,
+  az,
+  el,
+  zoom,
+  big,
+  moving,
+  grid,
+  moonCamera,
+) {
   let g = cv.getContext("2d"),
     w = cv.clientWidth,
     h = cv.clientHeight,
@@ -230,26 +246,18 @@ export function draw(cv, view, sys, s, date, az, el, zoom, big, moving, grid) {
     L = deep ? unit([0.9, -0.5, 0.4]) : unit(mul(sys.earth, -1)),
     k = 1 - (1 - 6356.752314 / 6378.137) * (big ? 35 : 1);
   if (lunar || solar) {
-    const scale = (size * 0.407) / (solar ? AU : 421000),
-      key = view + "-" + Math.floor(+date / day / (solar ? 20 : 2));
-    if (last !== key) {
-      last = key;
-      orbit = Array.from({ length: 241 }, (_, i) => {
-        let t = new Date(
-          +date + (i / 240 - 0.5) * day * (solar ? 365.256 : 27.322),
-        );
-        return mul(ecl(solar ? A.HelioVector("Earth", t) : A.GeoMoon(t)), AU);
-      });
-    }
+    const scale = (size * 0.407) / (solar ? AU : 421000);
+    const { path, marks } = orbitGuide(date, solar);
     let earth = solar ? pos(sys.earth, scale * AU) : [0, 0],
       moon = pos(solar ? sum(sys.earth, sys.moon) : sys.moon, scale * AU);
     line(
-      orbit.map((v) => pos(v, scale)),
+      path.map((v) => pos(v, scale)),
       "#a5c6e7a0",
       1.25,
     );
-    for (let i = 0; i < 240; i += 20)
-      circle(pos(orbit[i], scale), 2, "#e5e6f07f");
+    if (grid)
+      for (const { point, opacity } of marks)
+        circle(pos(point, scale), 2, "rgba(229,230,240," + opacity * 0.6 + ")");
     if (solar) {
       glow([0, 0], size * 0.21, "#ff963466");
       glow([0, 0], size * 0.06, "#ffca5f");
@@ -284,12 +292,33 @@ export function draw(cv, view, sys, s, date, az, el, zoom, big, moving, grid) {
       R,
       proj(z),
       proj(mul(q, -1)),
-      proj(unit(mul(sum(sys.earth, sys.moon), -1))),
+      proj(moonCamera.light),
       1,
       true,
       moving,
     );
     return;
+  }
+  // Draw the far half before the globe, then the near half over it.
+  let ring;
+  function drawRing(near) {
+    const r = R * 2.1;
+    let arc = [];
+    for (let i = 0; i < 360; i++) {
+      if (dot(ring[i], front) >= 0 !== near) {
+        if (arc.length) line(arc, "#ffda9277", 1.2);
+        arc = [];
+        continue;
+      }
+      if (!arc.length) arc.push(pos(ring[i], r));
+      arc.push(pos(ring[i + 1], r));
+      if (grid && i % 30 === 0) circle(pos(ring[i], r), 2, gold);
+    }
+    if (arc.length) line(arc, "#ffda9277", 1.2);
+    if (dot(s.q, front) >= 0 === near) {
+      line([pos(s.q, near ? R : 0), pos(s.q, r)], gold, 1.6);
+      circle(pos(s.q, r), 4, gold);
+    }
   }
   if (deep) {
     line(
@@ -298,18 +327,14 @@ export function draw(cv, view, sys, s, date, az, el, zoom, big, moving, grid) {
       1,
       [2, 4],
     );
-    let ring = Array.from({ length: 361 }, (_, i) =>
-      pos(mix(s.q, cross(s.e, s.q), i * D), R * 2.1),
-    );
-    line(ring, "#ffda9255");
-    for (let i = 0; i < 360; i += 30) circle(ring[i], 2, gold);
-    line([[0, 0], ring[0]], gold, 1.6);
-    circle(ring[0], 4, gold);
+    ring = Array.from({ length: 361 }, (_, i) => ringPoint(s.e, i * D));
+    drawRing(false);
   }
   let end = pos(p, R * (deep ? 2.16 : 1.37));
   if (grid || deep) line([pos(p, -R * 1.31), end], teal, 1.5);
   glow([0, 0], R * 1.31, "#318ae885");
   sphere(g, R, proj(p), proj(X), proj(L), k, false, moving);
+  if (deep) drawRing(true);
   if (grid || deep) {
     if (dot(p, front) > 0) line([pos(p, R * k), end], teal, 1.5);
     circle(end, 3, teal);

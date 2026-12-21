@@ -60,3 +60,72 @@ const tilted = { ...v, earth: [1, 0, 1] };
 near(torque(tilted)[0] / torque({ ...v, earth: [2, 0, 2] })[0], 8, 1e-9);
 const [solar, lunar, net] = torque(sys);
 assert.ok(net <= solar + lunar && net >= Math.abs(solar - lunar));
+
+import { day, moonView, orbitGuide, ringPoint, D, mod } from "./sky.mjs";
+// USNO primary phases, UT, December 2026. The phase event is a difference
+// in apparent longitudes. The illuminated fraction is a separate observable.
+for (const [when, degrees, fraction] of [
+  ["09T00:52", 0, 0],
+  ["17T05:42", 90, 0.5],
+  ["24T01:28", 180, 1],
+  ["30T18:59", 270, 0.5],
+]) {
+  const date = new Date("2026-12-" + when + "Z");
+  near(mod(A.MoonPhase(date) - degrees + 180), 180, 0.025);
+  const view = moonView(system(date), date);
+  near(view.fraction, fraction, 0.003);
+  near(view.fraction, A.Illumination("Moon", date).phase_fraction, 1e-10);
+}
+// Skyfield DE421 apparent Moon from WGS84, no refraction. Replay the
+// reported instants in both directions, independently of intervening frames.
+const site = new A.Observer(42.97693, -85.66812, 240);
+const reference = [
+  ["2026-12-17T05:42:00Z", 0.493529, -1.3019],
+  ["2026-12-22T00:00:00Z", 0.937567, 43.0023],
+  ["2031-05-04T18:41:25Z", 0.929886, -37.4111],
+  ["2031-08-08T01:13:06Z", 0.696881, -20.4147],
+  ["2031-11-11T15:42:52Z", 0.120658, 38.0944],
+];
+for (const [iso, fraction, altitude] of [
+  ...reference,
+  ...[...reference].reverse(),
+]) {
+  const date = new Date(iso);
+  const view = moonView(system(date), date, site);
+  near(view.fraction, fraction, 0.0001);
+  near(view.altitude, altitude, 0.01);
+  const { az, el } = view;
+  const front = [
+    Math.cos(el) * Math.cos(az),
+    Math.cos(el) * Math.sin(az),
+    Math.sin(el),
+  ];
+  near(dot(front, view.front), 1, 1e-12);
+  near((1 + dot(front, view.light)) / 2, fraction, 0.0001);
+}
+for (const solar of [true, false]) {
+  const span = day * (solar ? 20 : 2);
+  const boundary =
+    Math.round(Date.parse(solar ? "2029-02-19" : "2028-08-11") / span) * span;
+  const before = orbitGuide(new Date(boundary - 1), solar);
+  const after = orbitGuide(new Date(boundary + 1), solar);
+  assert.equal(before.marks.length, 12);
+  for (const [i, mark] of before.marks.entries()) {
+    assert.deepEqual(mark.point, after.marks[i].point);
+    near(mark.opacity, after.marks[i].opacity, 0.000001);
+  }
+  orbitGuide(new Date("1937-05-11"), solar);
+  orbitGuide(new Date("2099-01-01"), solar);
+  assert.deepEqual(orbitGuide(new Date(boundary - 1), solar), before);
+}
+for (let year = -25000; year <= 29000; year += 100) {
+  const { e } = model(year);
+  for (let i = 0; i < 360; i += 30) {
+    const p = ringPoint(e, i * D);
+    near(dot(e, p), 0, 1e-12);
+    near(mod(Math.atan2(p[1], p[0]) / D - i + 180), 180, 1e-10);
+  }
+}
+console.log(
+  "USNO phases, DE421 observer view, reversible orbit guides and Great Year ticks passed",
+);

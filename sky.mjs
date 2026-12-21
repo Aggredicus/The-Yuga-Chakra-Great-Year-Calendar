@@ -244,3 +244,71 @@ export function torque({ pole, earth, moon }) {
     luna = term(moon, 4902.8);
   return [mag(sun), mag(luna), mag(sum(sun, luna))];
 }
+
+// The projection's front vector points from the Moon towards the camera.
+export function moonView(sys, date, site) {
+  const observer = site ? ecl(A.ObserverVector(date, site, false)) : [0, 0, 0];
+  const front = unit(sum(observer, mul(sys.moon, -1)));
+  const light = unit(mul(sum(sys.earth, sys.moon), -1));
+  const zenith =
+    site &&
+    ecl(
+      A.RotateVector(
+        A.Rotation_HOR_EQJ(date, site),
+        new A.Vector(0, 0, 1, A.MakeTime(date)),
+      ),
+    );
+  return {
+    front,
+    light,
+    az: atan2(front[1], front[0]),
+    el: Math.asin(front[2]),
+    fraction: clamp((1 + dot(front, light)) / 2, 0, 1),
+    altitude: zenith && Math.asin(clamp(-dot(front, zenith), -1, 1)) / D,
+  };
+}
+
+// Rolling trajectory with a fixed J2000 time grid. Only the ends of the
+// window move between grid steps. All samples are actual ephemeris positions.
+const caches = [new Map(), new Map()];
+export function orbitGuide(date, solar) {
+  const n = 240,
+    step = (day * (solar ? 365.256 : 27.322)) / n;
+  const cache = caches[Number(solar)];
+  const at = (i) => {
+    if (!cache.has(i)) {
+      if (cache.size >= 3 * n) cache.delete(cache.keys().next().value);
+      const t = new Date(J + i * step);
+      cache.set(
+        i,
+        mul(ecl(solar ? A.HelioVector("Earth", t) : A.GeoMoon(t)), AU),
+      );
+    }
+    return cache.get(i);
+  };
+  const blend = (a, b, t) => sum(mul(a, 1 - t), mul(b, t));
+  const start = (date - J) / step - n / 2,
+    base = floor(start),
+    f = start - base;
+  const path = Array.from({ length: n + 2 }, (_, j) => at(base + j));
+  path[0] = blend(path[0], path[1], f);
+  path[n + 1] = blend(path[n], path[n + 1], f);
+  // Fade the outgoing and incoming samples at the open ends of the path.
+  const marks = [];
+  for (let j = 1; j <= n; j++) {
+    if ((base + j) % 20 === 0) {
+      marks.push({
+        point: path[j],
+        opacity: Math.min(1, (j - f) / 4, (n - j + f) / 4),
+      });
+    }
+  }
+  return { path, marks };
+}
+
+// Place the reference ticks at fixed J2000 longitudes on the moving plane.
+export function ringPoint(e, angle) {
+  const x = cos(angle),
+    y = sin(angle);
+  return unit([x, y, -(e[0] * x + e[1] * y) / e[2]]);
+}
