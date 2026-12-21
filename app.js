@@ -1,144 +1,648 @@
-import {A,AU,day,epoch,dateOf,system,model,skyName,lookup,names,yuga,y0,offsets,observe,separation,D,mod,clamp,dot,mag} from './sky.mjs'
-import {draw} from './render.js'
-const $=id=>document.getElementById(id),on=(id,f)=>$(id).onclick=f,txt=(id,v)=>$(id).textContent=v,angle=v=>v.toFixed(3)+'°',int=x=>Math.round(x).toLocaleString('en-US'),iso=d=>d.toISOString().slice(0,19),number=id=>$(id).value===''?NaN:+$(id).value
-const min=Date.UTC(1900,0),max=Date.UTC(2101,0)-1
-let ms=Date.now(),y=epoch(ms),view=0,run=0,az,el,zoom,big=false,grid=true,frame=0,drag,prev=0,notice=''
-const deep=()=>view===3
-function stats(id,list){$(id).innerHTML=list.map(([a,b])=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>').join('')}
-function age(t,s=model(t)){
- if(frame===0)return lookup[skyName(s.q)]||skyName(s.q)
- return names[Math.floor(mod(-offsets(t,s)[frame])/30)%12]
+import {
+  torque,
+  A,
+  AU,
+  day,
+  epoch,
+  dateOf,
+  system,
+  model,
+  skyName,
+  lookup,
+  names,
+  yuga,
+  y0,
+  offsets,
+  observe,
+  separation,
+  D,
+  mod,
+  clamp,
+  dot,
+  cross,
+  mag,
+} from "./sky.mjs";
+import { draw } from "./render.js";
+const $ = (id) => document.getElementById(id),
+  on = (id, f) => ($(id).onclick = f),
+  txt = (id, v) => ($(id).textContent = v),
+  angle = (v) => v.toFixed(3) + "°",
+  int = (x) => Math.round(x).toLocaleString("en-US"),
+  iso = (d) => d.toISOString().slice(0, 19),
+  number = (id) => ($(id).value === "" ? NaN : +$(id).value);
+const min = Date.UTC(1900, 0),
+  max = Date.UTC(2101, 0) - 1;
+let ms = Date.now(),
+  y = epoch(ms),
+  view = 0,
+  run = 0,
+  az,
+  el,
+  zoom,
+  big = false,
+  grid = true,
+  frame = 0,
+  drag,
+  prev = 0,
+  notice = "";
+const deep = () => view === 3;
+function stats(id, list) {
+  $(id).innerHTML = list
+    .map(
+      ([a, b]) =>
+        '<div class="row"><span>' + a + "</span><b>" + b + "</b></div>",
+    )
+    .join("");
 }
-function jumpAge(dir){
- if(frame===5)return
- let base=age(y),a=y,b=y
- do{a=b;b=clamp(a+dir*10,-25000,29000);if(a===b){txt('legend','No crossing within the displayed range.');return}}while(age(b)===base)
- for(let j=0;j<30;j++){let c=.5*(a+b);if(age(c)===base)a=c;else b=c}
- y=clamp(b+dir*.002,-25000,29000);select(3)
+function age(t, s = model(t)) {
+  if (frame === 0) return lookup[skyName(s.q)] || skyName(s.q);
+  return names[Math.floor(mod(-offsets(t, s)[frame]) / 30) % 12];
 }
-function redraw(){
- let s=model(y),date=new Date(ms),sys=deep()?null:system(date),off=offsets(y,s)[frame],a=age(y,s)
- draw($('cv'),view,sys,s,date,az,el,zoom,big,!!run||!!drag,grid)
- let phase=s.ph,rate=mod(model(y+.5).ph-model(y-.5).ph)*3600
- txt('stamp',deep()?('J'+y.toFixed(2)+' · '+(y<1?(1-Math.floor(y))+' BCE':Math.floor(y)+' CE')):iso(date).replace('T',' ')+' UTC')
- txt('region',a)
- stats('angles',[['March equinox',frame===0?'IAU region':angle(mod(-off,30))+' '+a],['West from J2000',angle(phase)],['Mean obliquity',angle(Math.acos(dot(s.p,s.e))/D)],['Annual drift',rate.toFixed(2)+'″'],...(frame>0&&frame<5?[['Mean offset',angle(off)]]:[])])
- txt('legend',['Unequal sky regions. The arrows jump across the next mean equinox boundary.','Equal signs with Spica at 180°.','Equal signs with Aldebaran at 45°.','Equal signs using the Lahiri approximation.','Equal signs using the Fagan–Bradley approximation.','The equinox defines 0° Aries.'][frame])
- $('previous').disabled=$('next').disabled=frame===5
- if(sys){
-  let sun=mag(sys.earth),moon=mag(sys.moon)
-  stats('values',[['Sun distance',sun.toFixed(5)+' AU'],['Moon distance',int(moon*AU)+' km'],['Sun · tropical',angle(sys.sun)],['Moon lit',(100*A.Illumination('Moon',date).phase_fraction).toFixed(1)+'%'],['Tides · Moon / Sun',(.00000003694*(sun/moon)**3).toFixed(2)+'×']])
-  txt('mass','Relative tidal forcing varies with distance. Earth’s equatorial radius exceeds its polar radius by 21.385 km.')
- }else{
-  stats('values',[['Ecliptic pole tilt',angle(Math.acos(s.e[2])/D)],['30° at current rate',int(108000/rate)+' yr']])
-  txt('mass','Violet traces the mean north pole. The gold ray follows the March equinox. Lighting and daily spin phase are held fixed.')
- }
- stats('yugas',[['Traditional',y>=-3101?'Kali':'Dvāpara'],['24,000 years',yuga(mod((y-500)*.015))],['Angular · study',yuga(mod(phase-y0))]])
- if(document.activeElement!==$('year'))$('year').value=+y.toFixed(3)
- let t=$('scrub')
- if(deep()){t.min=-25000;t.max=29000;t.step=.01;t.value=y}
- else{let yr=date.getUTCFullYear();t.min=Date.UTC(yr,0);t.max=Date.UTC(yr+1,0)-1;t.step=1;t.value=ms}
- txt('badge',zoom.toFixed(1)+'×  ·  '+(big?'FLATTENING ×35':deep()?'MEAN POLE':view===4?'LUNAR STUDY':'TRUE SCALE'))
- txt('motion',notice||['Drag to orbit Earth. The mint axis marks north and the gold line marks the equator. The slider spans one calendar year.','One lunar month, sampled in equal time steps. Turn off guides to hide location markers.','One heliocentric year. Earth and Moon share a marker at this scale. Switch to Lunar orbit to separate them.','Scrub 54,000 Julian years. Drag to inspect the moving pole from above or from the side.','Sunlit hemisphere at the selected time. Surface markings are illustrative.'][view])
- txt('play',run===1?'Pause':'Play');txt('back',run===-1?'Pause':'Reverse')
- txt('guide',grid?'Guides on':'Guides off');txt('bulge',big?'True shape':'Show bulge ×35')
+function jumpAge(dir) {
+  if (frame === 5) return;
+  let base = age(y),
+    a = y,
+    b = y;
+  do {
+    a = b;
+    b = clamp(a + dir * 10, -25000, 29000);
+    if (a === b) {
+      txt("legend", "No crossing within the displayed range.");
+      return;
+    }
+  } while (age(b) === base);
+  for (let j = 0; j < 30; j++) {
+    let c = 0.5 * (a + b);
+    if (age(c) === base) a = c;
+    else b = c;
+  }
+  y = clamp(b + dir * 0.002, -25000, 29000);
+  select(3);
 }
-function fit(){
- let light=deep()?[1,-.5]:system(new Date(ms)).earth.map(x=>-x)
- az=view===0?Math.atan2(light[1],light[0])+.83:view===3?-.96:view===4?Math.atan2(system(new Date(ms)).moon[1],system(new Date(ms)).moon[0])+Math.PI:-1.2
- el=[.25,.96,.94,.52,.02][view];zoom=1
+let chartStart = NaN,
+  chartEnd = 0;
+function forces(sys) {
+  $("physics").hidden = !sys;
+  if (!sys) return;
+  let v = torque(sys),
+    colors = ["#ffd082", "#beacff", "#73eed5"];
+  $("forces").innerHTML = ["Sun", "Moon", "Combined"]
+    .map(
+      (name, i) =>
+        '<span style="color:' +
+        colors[i] +
+        '">' +
+        name +
+        " " +
+        v[i].toFixed(4) +
+        "″/day</span>",
+    )
+    .join("");
+  const start = clamp(
+    Math.floor(ms / day) * day - 30 * day,
+    min,
+    max - 60 * day,
+  );
+  if (
+    start !== chartStart &&
+    (!run ||
+      !Number.isFinite(chartStart) ||
+      ms < chartStart + day ||
+      ms > chartEnd - day)
+  ) {
+    chartStart = start;
+    chartEnd = start + 60 * day;
+    let rows = Array.from({ length: 241 }, (_, i) =>
+      torque(system(new Date(start + (i * day) / 4))),
+    );
+    let h = 122 / Math.max(...rows.flat());
+    $("wave").innerHTML =
+      colors
+        .map(
+          (c, i) =>
+            '<polyline fill="none" vector-effect="non-scaling-stroke" stroke="' +
+            c +
+            '" stroke-width="1.6" points="' +
+            rows.map((r, j) => j * 3.75 + "," + (126 - r[i] * h)).join(" ") +
+            '"/>',
+        )
+        .join("") +
+      '<line id="cursor" stroke="white" stroke-dasharray="4 4" y1="0" y2="128" />';
+  }
+  let x = ((ms - chartStart) / day) * 15;
+  for (let id of ["x1", "x2"]) $("cursor").setAttribute(id, x);
+  $("ticks").innerHTML = [chartStart, ms, chartEnd]
+    .map((t) => "<span>" + iso(new Date(t)).slice(0, 10) + "</span>")
+    .join("");
 }
-function select(i){
- run=0;notice='';big=false
- if(i!==3){let t=+dateOf(y);if(deep()&&t>=min&&t<=max)ms=t;else if(deep())notice='Returned to the last modern date. Orbits are limited to 1900–2100.';y=epoch(ms)}
- view=i;fit()
- Array.from($('tabs').children).forEach((b,n)=>b.classList.toggle('sel',i===n))
- $('bulge').disabled=i!==0&&i!==3
- const rates=deep()?[[1,'1 yr/s'],[50,'50 yr/s'],[250,'250 yr/s'],[1000,'1,000 yr/s'],[2500,'2,500 yr/s']]:[[1,'Real time'],[600,'10 min/s'],[7200,'2 hours/s'],[86400,'1 day/s'],[259200,'3 days/s'],[1728000,'20 days/s']]
- $('rate').innerHTML=rates.map(([r,n])=>'<option value="'+r+'">'+n+'</option>').join('')
- $('rate').selectedIndex=[2,3,5,3,3][view];redraw()
+$("wave").onclick = (e) => {
+  const r = $("wave").getBoundingClientRect();
+  ms = chartStart + clamp((e.clientX - r.left) / r.width, 0, 1) * 60 * day;
+  y = epoch(ms);
+  run = 0;
+  redraw();
+};
+function advance(step) {
+  const initial = model(y).ph;
+  let a = y,
+    b = y,
+    total = 0,
+    prior = initial;
+  while (b < 29000 && total < step) {
+    a = b;
+    b = Math.min(b + 100, 29000);
+    let here = model(b).ph;
+    total += mod(here - prior);
+    prior = here;
+  }
+  if (total < step) {
+    txt("legend", "That step goes beyond the displayed range.");
+    return;
+  }
+  for (let i = 0; i < 35; i++) {
+    let mid = (a + b) / 2;
+    if (mod(model(mid).ph - initial - step + 180) < 180) a = mid;
+    else b = mid;
+  }
+  y = b;
+  select(3);
 }
-Array.from($('tabs').children).forEach((b,i)=>b.onclick=()=>select(i))
-on('play',()=>{run=run===1?0:1;prev=performance.now();redraw()})
-on('back',()=>{run=run===-1?0:-1;prev=performance.now();redraw()})
-on('now',()=>{ms=Date.now();y=epoch(ms);select(view)})
-on('home',()=>{fit();redraw()});on('top',()=>{el=1.57;redraw()})
-for(let [id,n] of [['more',1.22],['less',1/1.22]])on(id,()=>{zoom=clamp(zoom*n,.55,2.7);redraw()})
-on('guide',()=>{grid=!grid;redraw()});on('bulge',()=>{big=!big;redraw()})
-on('previous',()=>jumpAge(-1));on('next',()=>jumpAge(1))
-$('frame').onchange=e=>{frame=e.target.selectedIndex;redraw()}
-$('scrub').oninput=e=>{run=0;if(deep())y=+e.target.value;else{ms=+e.target.value;y=epoch(ms)}redraw()}
-$('year').onchange=e=>{if(e.target.value){y=clamp(+e.target.value,-25000,29000);select(3);e.target.value=y}}
-$('year').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
-let cv=$('cv')
-cv.onpointerdown=e=>{drag=[e.clientX,e.clientY,az,el];cv.setPointerCapture(e.pointerId)}
-cv.onpointermove=e=>{if(drag){az=drag[2]-(e.clientX-drag[0])*.009;el=clamp(drag[3]+(e.clientY-drag[1])*.009,-1.57,1.57);redraw()}}
-cv.onlostpointercapture=()=>{drag=null;redraw()}
-function tick(now){
- if(run&&now-prev>28){
-  let dt=Math.min((now-prev)/1000,.15)*run*number('rate');prev=now
-  if(deep()){y=clamp(y+dt,-25000,29000);if(y===-25000||y===29000)run=0}
-  else{ms=clamp(ms+dt*1000,min,max);y=epoch(ms);if(ms===max||ms===min)run=0}
-  redraw()
- }
- requestAnimationFrame(tick)
+on("thirty", () => advance(30));
+on("turn", () => advance(360));
+function sunPosition(sys, s, off) {
+  if (frame === 5) return [];
+  const r = sys.earth.map((x) => -x / mag(sys.earth));
+  if (frame === 0) return [["Sun · IAU", lookup[skyName(r)] || skyName(r)]];
+  const v = mod(Math.atan2(dot(r, cross(s.e, s.q)), dot(r, s.q)) / D - off);
+  return [["Sun · sidereal", angle(v % 30) + " " + names[Math.floor(v / 30)]]];
 }
-window.onresize=redraw
-document.onvisibilitychange=()=>{if(document.hidden){run=0;redraw()}}
-select(0);requestAnimationFrame(tick)
-let record
-function compare(){
- if(!record)return
- let r=record.rows[$('target').selectedIndex],az=number('az'),alt=number('alt'),sep=number('sep')
- const m=x=>(x*60).toFixed(1)+'′'
- record.measured={target:r.name,az,alt,sep}
- let result=[]
- if(az>=0&&az<=360)result.push('Az '+m(mod(az-r.az+180)-180))
- if(alt>=-90&&alt<=90)result.push('Alt '+m(alt-r.alt))
- if(sep>=0&&sep<=180)result.push('Pair '+m(sep-record.pair))
- record.residuals=result
- txt('checks',result.length?'Observed − predicted · '+result.join(' · '):'Enter a reading in decimal degrees to see its error in arcminutes.')
+function redraw() {
+  let s = model(y),
+    date = new Date(ms),
+    sys = deep() ? null : system(date),
+    off = offsets(y, s)[frame],
+    a = age(y, s);
+  forces(sys);
+  draw($("cv"), view, sys, s, date, az, el, zoom, big, !!run || !!drag, grid);
+  let phase = s.ph,
+    rate = mod(model(y + 0.5).ph - model(y - 0.5).ph) * 3600;
+  txt(
+    "stamp",
+    deep()
+      ? "J" +
+          (Math.floor(y * 100) / 100).toFixed(2) +
+          " · " +
+          (y < 1 ? 1 - Math.floor(y) + " BCE" : Math.floor(y) + " CE")
+      : iso(date).replace("T", " ") + " UTC",
+  );
+  txt("region", a);
+  stats("angles", [
+    [
+      "March equinox",
+      frame === 0 ? "IAU region" : angle(mod(-off, 30)) + " " + a,
+    ],
+    ["West from J2000", angle(phase)],
+    ["Mean obliquity", angle(Math.acos(dot(s.p, s.e)) / D)],
+    ["Annual drift", rate.toFixed(2) + "″"],
+    ...(frame > 0 && frame < 5 ? [["Mean offset", angle(off)]] : []),
+  ]);
+  txt(
+    "legend",
+    [
+      "Unequal sky regions. The arrows jump across the next mean equinox boundary.",
+      "Equal signs with Spica at 180°.",
+      "Equal signs with Aldebaran at 45°.",
+      "Equal signs using the Lahiri approximation.",
+      "Equal signs using the Fagan–Bradley approximation.",
+      "The equinox defines 0° Aries.",
+    ][frame],
+  );
+  $("previous").disabled = $("next").disabled = frame === 5;
+  if (sys) {
+    let sun = mag(sys.earth),
+      moon = mag(sys.moon);
+    stats("values", [
+      ["Sun distance", sun.toFixed(5) + " AU"],
+      ["Moon distance", int(moon * AU) + " km"],
+      ["Sun · tropical", angle(sys.sun)],
+      ...sunPosition(sys, s, off),
+      [
+        "Moon lit",
+        (100 * A.Illumination("Moon", date).phase_fraction).toFixed(1) + "%",
+      ],
+      [
+        "Tides · Moon / Sun",
+        (0.00000003694 * (sun / moon) ** 3).toFixed(2) + "×",
+      ],
+    ]);
+    txt(
+      "mass",
+      "Relative tidal forcing varies with distance. Earth’s equatorial radius exceeds its polar radius by 21.385 km.",
+    );
+  } else {
+    stats("values", [
+      ["Ecliptic pole tilt", angle(Math.acos(s.e[2]) / D)],
+      ["30° at current rate", int(108000 / rate) + " yr"],
+    ]);
+    txt(
+      "mass",
+      "Violet traces the mean north pole. The gold ray follows the March equinox. Lighting and daily spin phase are held fixed.",
+    );
+  }
+  stats("yugas", [
+    ["Traditional", y >= -3101 ? "Kali" : "Dvāpara"],
+    ["24,000 years", yuga(mod((y - 500) * 0.015))],
+    ["Angular · study", yuga(mod(phase - y0))],
+  ]);
+  if (document.activeElement !== $("year")) $("year").value = +y.toFixed(3);
+  let t = $("scrub");
+  if (deep()) {
+    t.min = -25000;
+    t.max = 29000;
+    t.step = 0.01;
+    t.value = y;
+  } else {
+    let yr = date.getUTCFullYear();
+    t.min = Date.UTC(yr, 0);
+    t.max = Date.UTC(yr + 1, 0) - 1;
+    t.step = 1;
+    t.value = ms;
+  }
+  txt(
+    "badge",
+    zoom.toFixed(1) +
+      "×  ·  " +
+      (big
+        ? "FLATTENING ×35"
+        : deep()
+          ? "MEAN POLE"
+          : view === 4
+            ? "LUNAR STUDY"
+            : "TRUE SCALE"),
+  );
+  txt(
+    "motion",
+    notice ||
+      [
+        "Drag to orbit Earth. The mint axis marks north and the gold line marks the equator. The slider spans one calendar year.",
+        "One lunar month, sampled in equal time steps. Turn off guides to hide location markers.",
+        "One heliocentric year. Earth and Moon share a marker at this scale. Switch to Lunar orbit to separate them.",
+        "Scrub 54,000 Julian years. Drag to inspect the moving pole from above or from the side.",
+        "Sunlit hemisphere at the selected time. Surface markings are illustrative.",
+      ][view],
+  );
+  txt("play", run === 1 ? "Pause" : "Play");
+  txt("back", run === -1 ? "Pause" : "Reverse");
+  $("guide").hidden = view === 4;
+  txt("guide", grid ? "Guides on" : "Guides off");
+  txt("bulge", big ? "True shape" : "Show bulge ×35");
 }
-function update(){
- let t=new Date($('date').value+'Z'),lat=number('lat'),lon=number('lon'),height=number('height')
- record=null;$('save').disabled=$('show').disabled=true
- for(let id of ['targets','rise','checks','pair','local'])txt(id,'')
- if(!(t>=min&&t<=max&&Math.abs(lat)<=90&&Math.abs(lon)<=180&&height>=-500&&height<10000)){txt('local','Check date and location. Use 1900–2100 and height −500 to 9999 m.');return}
- txt('local','Device time · '+t.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'long'}))
- let rows=observe(t,lat,lon,height),pair=separation(rows[2],rows[3])
- record={utc:t.toISOString(),lat,lon,height,rows,pair,model:'Astronomy Engine 2.1.19 • normal refraction • Aldebaran to Capella'}
- $('targets').innerHTML=rows.map(r=>'<tr class="'+(r.alt<0?'dim':'')+'"><td>'+r.name+'</td>'+[r.az,r.alt,90-r.alt].map(x=>'<td>'+angle(x)+'</td>').join('')+'</tr>').join('')
- if(!$('target').options.length){$('target').innerHTML=rows.map(r=>'<option>'+r.name+'</option>').join('');$('target').selectedIndex=2}
- txt('pair','Aldebaran ↔ Capella · '+angle(pair)+(Math.min(rows[2].alt,rows[3].alt)<0?' · pair below or crossing the horizon':''))
- let sun=rows[0]
- let message=sun.alt>2?'1 m stick · shadow '+(1/Math.tan(sun.alt*D)).toFixed(2)+' m toward '+angle(mod(sun.az+180)):'Sun too low for a reliable shadow check.'
- let obs=new A.Observer(lat,lon,height)
- for(let dir of [1,-1]){
-  let event=A.SearchRiseSet('Sun',obs,dir,t,1.1)
-  if(event)message+=' · Next '+(dir===1?'sunrise ':'sunset ')+iso(event.date).slice(5,16).replace('T',' ')+' UTC'
- }
- txt('rise',message);$('save').disabled=$('show').disabled=false;compare()
+function fit() {
+  let light = deep() ? [1, -0.5] : system(new Date(ms)).earth.map((x) => -x);
+  az =
+    view === 0
+      ? Math.atan2(light[1], light[0]) + 0.83
+      : view === 3
+        ? -0.96
+        : view === 4
+          ? Math.atan2(
+              system(new Date(ms)).moon[1],
+              system(new Date(ms)).moon[0],
+            ) + Math.PI
+          : -1.2;
+  el = [0.25, 0.96, 0.94, 0.52, 0.02][view];
+  zoom = 1;
 }
-function seasons(){
- let year=number('sy');txt('events','')
- if(!Number.isInteger(year)||year<1900||year>2100){txt('events','Enter a year from 1900 to 2100.');return}
- let events=A.Seasons(year)
- for(let [key,name] of [['mar_equinox','March equinox'],['jun_solstice','June solstice'],['sep_equinox','Sept. equinox'],['dec_solstice','Dec. solstice']]){
-  let t=events[key].date,b=document.createElement('button')
-  b.innerHTML=name+'<b>'+iso(t).slice(5,16).replace('T',' ')+' UTC</b>'
-  b.onclick=()=>setDate(t);$('events').append(b)
- }
+function select(i) {
+  run = 0;
+  notice = "";
+  big = false;
+  if (i !== 3) {
+    let t = +dateOf(y);
+    if (deep() && t >= min && t <= max) ms = t;
+    else if (deep())
+      notice =
+        "Returned to the last modern date. Orbits are limited to 1900–2100.";
+    y = epoch(ms);
+  }
+  view = i;
+  fit();
+  Array.from($("tabs").children).forEach((b, n) =>
+    b.classList.toggle("sel", i === n),
+  );
+  $("bulge").hidden = i !== 0 && i !== 3;
+  $("guide").hidden = i === 4;
+  const rates = deep()
+    ? [
+        [1, "1 yr/s"],
+        [50, "50 yr/s"],
+        [250, "250 yr/s"],
+        [1000, "1,000 yr/s"],
+        [2500, "2,500 yr/s"],
+      ]
+    : [
+        [1, "Real time"],
+        [600, "10 min/s"],
+        [7200, "2 hours/s"],
+        [86400, "1 day/s"],
+        [259200, "3 days/s"],
+        [1728000, "20 days/s"],
+      ];
+  $("rate").innerHTML = rates
+    .map(([r, n]) => '<option value="' + r + '">' + n + "</option>")
+    .join("");
+  $("rate").selectedIndex = [2, 3, 5, 3, 3][view];
+  redraw();
 }
-function setDate(t){$('date').value=iso(t);$('sy').value=t.getUTCFullYear();seasons();update()}
-$('sy').onchange=seasons
-for(let id of ['date','lat','lon','height'])$(id).oninput=update
-for(let id of ['az','alt','sep','target'])$(id).oninput=compare
-on('today',()=>setDate(new Date()))
-on('match',()=>{let t=deep()?dateOf(y):new Date(ms);if(t>=min&&t<=max)setDate(t);else txt('place','For field predictions choose an epoch within 1900–2100.')})
-on('sample',()=>{for(let id of ['lat','lon','height'])$(id).value=$(id).defaultValue;setDate(new Date('2026-12-22T00:00:00Z'));txt('place','Lookout Park area · December 21, 2026 at 7 PM EST')})
-on('gps',()=>{const fail=()=>txt('place','Location unavailable. Enter coordinates manually.')
- if(!navigator.geolocation)return fail()
- navigator.geolocation.getCurrentPosition(({coords:c})=>{$('lat').value=c.latitude.toFixed(6);$('lon').value=c.longitude.toFixed(6);$('height').value=Math.round(c.altitude??0);txt('place','Device coordinates used locally. Check height before observing.');update()},fail,{timeout:12000})})
-on('show',()=>{ms=Date.parse(record.utc);y=epoch(ms);select(0);window.scrollTo(0,0)})
-on('save',()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));a.download='Yuga-sight-'+record.utc.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)})
-setDate(new Date())
+Array.from($("tabs").children).forEach((b, i) => (b.onclick = () => select(i)));
+on("play", () => {
+  run = run === 1 ? 0 : 1;
+  prev = performance.now();
+  redraw();
+});
+on("back", () => {
+  run = run === -1 ? 0 : -1;
+  prev = performance.now();
+  redraw();
+});
+on("now", () => {
+  ms = Date.now();
+  y = epoch(ms);
+  select(view);
+});
+on("home", () => {
+  fit();
+  redraw();
+});
+on("top", () => {
+  el = 1.57;
+  redraw();
+});
+for (let [id, n] of [
+  ["more", 1.22],
+  ["less", 1 / 1.22],
+])
+  on(id, () => {
+    zoom = clamp(zoom * n, 0.55, 2.7);
+    redraw();
+  });
+on("guide", () => {
+  grid = !grid;
+  redraw();
+});
+on("bulge", () => {
+  big = !big;
+  redraw();
+});
+on("previous", () => jumpAge(-1));
+on("next", () => jumpAge(1));
+$("frame").onchange = (e) => {
+  frame = e.target.selectedIndex;
+  redraw();
+};
+$("scrub").oninput = (e) => {
+  run = 0;
+  if (deep()) y = +e.target.value;
+  else {
+    ms = +e.target.value;
+    y = epoch(ms);
+  }
+  redraw();
+};
+$("year").onchange = (e) => {
+  if (e.target.value) {
+    y = clamp(+e.target.value, -25000, 29000);
+    select(3);
+    e.target.value = y;
+  }
+};
+$("year").onkeydown = (e) => {
+  if (e.key === "Enter") e.target.blur();
+};
+let cv = $("cv");
+cv.onpointerdown = (e) => {
+  drag = [e.clientX, e.clientY, az, el];
+  cv.setPointerCapture(e.pointerId);
+};
+cv.onpointermove = (e) => {
+  if (drag) {
+    az = drag[2] - (e.clientX - drag[0]) * 0.009;
+    el = clamp(drag[3] + (e.clientY - drag[1]) * 0.009, -1.57, 1.57);
+    redraw();
+  }
+};
+cv.onlostpointercapture = () => {
+  drag = null;
+  redraw();
+};
+function tick(now) {
+  if (run && now - prev > 28) {
+    let dt = Math.min((now - prev) / 1000, 0.15) * run * number("rate");
+    prev = now;
+    if (deep()) {
+      y = clamp(y + dt, -25000, 29000);
+      if (y === -25000 || y === 29000) run = 0;
+    } else {
+      ms = clamp(ms + dt * 1000, min, max);
+      y = epoch(ms);
+      if (ms === max || ms === min) run = 0;
+    }
+    redraw();
+  }
+  requestAnimationFrame(tick);
+}
+window.onresize = redraw;
+document.onvisibilitychange = () => {
+  if (document.hidden) {
+    run = 0;
+    redraw();
+  }
+};
+select(0);
+requestAnimationFrame(tick);
+let record;
+function compare() {
+  if (!record) return;
+  let r = record.rows[$("target").selectedIndex],
+    az = number("az"),
+    alt = number("alt"),
+    sep = number("sep");
+  const m = (x) => (x * 60).toFixed(1) + "′";
+  record.measured = { target: r.name, az, alt, sep };
+  let result = [];
+  if (az >= 0 && az <= 360) result.push("Az " + m(mod(az - r.az + 180) - 180));
+  if (alt >= -90 && alt <= 90) result.push("Alt " + m(alt - r.alt));
+  if (sep >= 0 && sep <= 180) result.push("Pair " + m(sep - record.pair));
+  record.residuals = result;
+  txt(
+    "checks",
+    result.length
+      ? "Observed − predicted · " + result.join(" · ")
+      : "Enter a reading in decimal degrees to see its error in arcminutes.",
+  );
+}
+function update() {
+  let t = new Date($("date").value + "Z"),
+    lat = number("lat"),
+    lon = number("lon"),
+    height = number("height");
+  record = null;
+  $("save").disabled = $("show").disabled = true;
+  for (let id of ["targets", "rise", "checks", "pair", "local"]) txt(id, "");
+  if (!(
+    t >= min &&
+    t <= max &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180 &&
+    height >= -500 &&
+    height < 10000
+  )) {
+    txt(
+      "local",
+      "Check date and location. Use 1900–2100 and height −500 to 9999 m.",
+    );
+    return;
+  }
+  txt(
+    "local",
+    "Device time · " +
+      t.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" }),
+  );
+  let rows = observe(t, lat, lon, height),
+    pair = separation(rows[2], rows[3]);
+  record = {
+    utc: t.toISOString(),
+    lat,
+    lon,
+    height,
+    rows,
+    pair,
+    model: "Astronomy Engine 2.1.19 • normal refraction • Aldebaran to Capella",
+  };
+  $("targets").innerHTML = rows
+    .map(
+      (r) =>
+        '<tr class="' +
+        (r.alt < 0 ? "dim" : "") +
+        '"><td>' +
+        r.name +
+        "</td>" +
+        [r.az, r.alt, 90 - r.alt]
+          .map((x) => "<td>" + angle(x) + "</td>")
+          .join("") +
+        "</tr>",
+    )
+    .join("");
+  if (!$("target").options.length) {
+    $("target").innerHTML = rows
+      .map((r) => "<option>" + r.name + "</option>")
+      .join("");
+    $("target").selectedIndex = 2;
+  }
+  txt(
+    "pair",
+    "Aldebaran ↔ Capella · " +
+      angle(pair) +
+      (Math.min(rows[2].alt, rows[3].alt) < 0
+        ? " · pair below or crossing the horizon"
+        : ""),
+  );
+  let sun = rows[0];
+  let message =
+    sun.alt > 2
+      ? "1 m stick · shadow " +
+        (1 / Math.tan(sun.alt * D)).toFixed(2) +
+        " m toward " +
+        angle(mod(sun.az + 180))
+      : "Sun too low for a reliable shadow check.";
+  let obs = new A.Observer(lat, lon, height);
+  for (let dir of [1, -1]) {
+    let event = A.SearchRiseSet("Sun", obs, dir, t, 1.1);
+    if (event)
+      message +=
+        " · Next " +
+        (dir === 1 ? "sunrise " : "sunset ") +
+        iso(event.date).slice(5, 16).replace("T", " ") +
+        " UTC";
+  }
+  txt("rise", message);
+  $("save").disabled = $("show").disabled = false;
+  compare();
+}
+function seasons() {
+  let year = number("sy");
+  txt("events", "");
+  if (!Number.isInteger(year) || year < 1900 || year > 2100) {
+    txt("events", "Enter a year from 1900 to 2100.");
+    return;
+  }
+  let events = A.Seasons(year);
+  for (let [key, name] of [
+    ["mar_equinox", "March equinox"],
+    ["jun_solstice", "June solstice"],
+    ["sep_equinox", "Sept. equinox"],
+    ["dec_solstice", "Dec. solstice"],
+  ]) {
+    let t = events[key].date,
+      b = document.createElement("button");
+    b.innerHTML =
+      name + "<b>" + iso(t).slice(5, 16).replace("T", " ") + " UTC</b>";
+    b.onclick = () => setDate(t);
+    $("events").append(b);
+  }
+}
+function setDate(t) {
+  $("date").value = iso(t);
+  $("sy").value = t.getUTCFullYear();
+  seasons();
+  update();
+}
+$("sy").onchange = seasons;
+for (let id of ["date", "lat", "lon", "height"]) $(id).oninput = update;
+for (let id of ["az", "alt", "sep", "target"]) $(id).oninput = compare;
+on("today", () => setDate(new Date()));
+on("match", () => {
+  let t = deep() ? dateOf(y) : new Date(ms);
+  if (t >= min && t <= max) setDate(t);
+  else txt("place", "For field predictions choose an epoch within 1900–2100.");
+});
+on("sample", () => {
+  for (let id of ["lat", "lon", "height"]) $(id).value = $(id).defaultValue;
+  setDate(new Date("2026-12-22T00:00:00Z"));
+  txt("place", "Lookout Park area · December 21, 2026 at 7 PM EST");
+});
+on("gps", () => {
+  const fail = () =>
+    txt("place", "Location unavailable. Enter coordinates manually.");
+  if (!navigator.geolocation) return fail();
+  navigator.geolocation.getCurrentPosition(
+    ({ coords: c }) => {
+      $("lat").value = c.latitude.toFixed(6);
+      $("lon").value = c.longitude.toFixed(6);
+      $("height").value = Math.round(c.altitude ?? 0);
+      txt(
+        "place",
+        "Device coordinates used locally. Check height before observing.",
+      );
+      update();
+    },
+    fail,
+    { timeout: 12000 },
+  );
+});
+on("show", () => {
+  ms = Date.parse(record.utc);
+  y = epoch(ms);
+  select(0);
+  window.scrollTo(0, 0);
+});
+on("save", () => {
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }),
+  );
+  a.download = "Yuga-sight-" + record.utc.slice(0, 10) + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+});
+setDate(new Date());

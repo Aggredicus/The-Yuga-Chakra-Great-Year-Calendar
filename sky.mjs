@@ -1,58 +1,246 @@
-import data from './poles.json' with {type:'json'}
-import * as A from 'astronomy-engine'
-const [samples,b1875,bounds]=data
-const $=id=>document.getElementById(id),D=Math.PI/180,T=2*Math.PI,{sin,cos,atan2,acos,floor,round,abs,sqrt}=Math,mod=(x,m=360)=>((x%m)+m)%m,dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a],mul=(a,s)=>a.map(x=>x*s),sum=(a,b)=>a.map((x,i)=>x+b[i]),unit=a=>mul(a,1/Math.hypot(...a)),mix=(a,b,t)=>sum(mul(a,cos(t)),mul(b,sin(t))),clamp=(n,a,b)=>Math.max(a,Math.min(n,b))
-const home=2026.9692013709534,offs=[0,23.8570923254552,24.740299966181283,0],names='Aries Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces'.split(' '),abbr='Ari Tau Gem Cnc Leo Vir Lib Sco Sgr Cap Aqr Psc'.split(' '),lookup=Object.fromEntries(abbr.map((s,i)=>[s,names[i]]));Object.assign(lookup,{Cap:'Capricornus',Sco:'Scorpius',Oph:'Ophiuchus',Cet:'Cetus',Ori:'Orion',Aur:'Auriga',Sex:'Sextans',Crv:'Corvus',Crt:'Crater',Hya:'Hydra'})
-function model(t){
- let v=(t+25020)/10,i=floor(v),u=v-i,a=samples[i-1],b=samples[i],c=samples[i+1],d=samples[i+2],r=b.map((x,j)=>x+.5*u*(c[j]-a[j]+u*(2*a[j]-5*x+4*c[j]-d[j]+u*(3*(x-c[j])+d[j]-a[j]))))
- let p=unit(r.slice(0,3)),e=unit(r.slice(3)),q=unit(cross(p,e)),ph=mod(-atan2(q[1],q[0])/D)
- return {p,e,q,ph}
+import data from "./poles.json" with { type: "json" };
+import * as A from "astronomy-engine";
+const [samples, b1875, bounds] = data;
+const $ = (id) => document.getElementById(id),
+  D = Math.PI / 180,
+  T = 2 * Math.PI,
+  { sin, cos, atan2, acos, floor, round, abs, sqrt } = Math,
+  mod = (x, m = 360) => ((x % m) + m) % m,
+  dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross = ([x, y, z], [a, b, c]) => [
+    y * c - z * b,
+    z * a - x * c,
+    x * b - y * a,
+  ],
+  mul = (a, s) => a.map((x) => x * s),
+  sum = (a, b) => a.map((x, i) => x + b[i]),
+  unit = (a) => mul(a, 1 / Math.hypot(...a)),
+  mix = (a, b, t) => sum(mul(a, cos(t)), mul(b, sin(t))),
+  clamp = (n, a, b) => Math.max(a, Math.min(n, b));
+const home = 2026.9692013709534,
+  offs = [0, 23.8570923254552, 24.740299966181283, 0],
+  names =
+    "Aries Taurus Gemini Cancer Leo Virgo Libra Scorpio Sagittarius Capricorn Aquarius Pisces".split(
+      " ",
+    ),
+  abbr = "Ari Tau Gem Cnc Leo Vir Lib Sco Sgr Cap Aqr Psc".split(" "),
+  lookup = Object.fromEntries(abbr.map((s, i) => [s, names[i]]));
+Object.assign(lookup, {
+  Cap: "Capricornus",
+  Sco: "Scorpius",
+  Oph: "Ophiuchus",
+  Cet: "Cetus",
+  Ori: "Orion",
+  Aur: "Auriga",
+  Sex: "Sextans",
+  Crv: "Corvus",
+  Crt: "Crater",
+  Hya: "Hydra",
+});
+function model(t) {
+  let v = (t + 25020) / 10,
+    i = floor(v),
+    u = v - i,
+    a = samples[i - 1],
+    b = samples[i],
+    c = samples[i + 1],
+    d = samples[i + 2],
+    r = b.map(
+      (x, j) =>
+        x +
+        0.5 *
+          u *
+          (c[j] -
+            a[j] +
+            u *
+              (2 * a[j] -
+                5 * x +
+                4 * c[j] -
+                d[j] +
+                u * (3 * (x - c[j]) + d[j] - a[j]))),
+    );
+  let p = unit(r.slice(0, 3)),
+    e = unit(r.slice(3)),
+    q = unit(cross(p, e)),
+    ph = mod(-atan2(q[1], q[0]) / D);
+  return { p, e, q, ph };
 }
-function skyName(q){
- let [x,y,z]=b1875.map(b=>dot(q,b)),ra=mod(atan2(y,x)/D)/15,dec=Math.asin(z)/D
- for(let [a,b,c,n] of bounds)if(dec>=c&&ra>=a&&ra<b)return n
- return '?'
+function skyName(q) {
+  let [x, y, z] = b1875.map((b) => dot(q, b)),
+    ra = mod(atan2(y, x) / D) / 15,
+    dec = Math.asin(z) / D;
+  for (let [a, b, c, n] of bounds) if (dec >= c && ra >= a && ra < b) return n;
+  return "?";
 }
-function sign(s,k){return k===0?skyName(s.q):k===3?'Ari':abbr[floor(mod(-s.ph-offs[k])/30)%12]}
-const y0=model(500).ph,labels=['↑ Kali','↑ Dvāpara','↑ Tretā','↑ Satya','↓ Satya','↓ Tretā','↓ Dvāpara','↓ Kali']
-const yuga=a=>labels[[18,54,108,180,252,306,342,360].findIndex(x=>x>a)]
-const AU=149597870.7,day=86400000,J=Date.UTC(2000,0,1,12),epoch=ms=>2000+(ms-J)/day/365.25,dateOf=y=>new Date(J+(y-2000)*365.25*day)
-const mag=a=>Math.hypot(...a),v3=v=>[v.x,v.y,v.z],ecl=v=>v3(A.RotateVector(A.Rotation_EQJ_ECL(),v))
-function system(date){
- const earth=ecl(A.HelioVector('Earth',date)),moon=ecl(A.GeoMoon(date))
- const rot=A.Rotation_EQD_EQJ(date),axis=v=>ecl(A.RotateVector(rot,new A.Vector(...v,A.MakeTime(date))))
- const pole=axis([0,0,1]),g=A.SiderealTime(date)*15*D
- return {earth,moon,pole,zero:axis([cos(g),sin(g),0]),sun:A.SunPosition(date).elon}
+function sign(s, k) {
+  return k === 0
+    ? skyName(s.q)
+    : k === 3
+      ? "Ari"
+      : abbr[floor(mod(-s.ph - offs[k]) / 30) % 12];
+}
+const y0 = model(500).ph,
+  labels = [
+    "↑ Kali",
+    "↑ Dvāpara",
+    "↑ Tretā",
+    "↑ Satya",
+    "↓ Satya",
+    "↓ Tretā",
+    "↓ Dvāpara",
+    "↓ Kali",
+  ];
+const yuga = (a) =>
+  labels[[18, 54, 108, 180, 252, 306, 342, 360].findIndex((x) => x > a)];
+const AU = 149597870.7,
+  day = 86400000,
+  J = Date.UTC(2000, 0, 1, 12),
+  epoch = (ms) => 2000 + (ms - J) / day / 365.25,
+  dateOf = (y) => new Date(J + (y - 2000) * 365.25 * day);
+const mag = (a) => Math.hypot(...a),
+  v3 = (v) => [v.x, v.y, v.z],
+  ecl = (v) => v3(A.RotateVector(A.Rotation_EQJ_ECL(), v));
+function system(date) {
+  const earth = ecl(A.HelioVector("Earth", date)),
+    moon = ecl(A.GeoMoon(date));
+  const rot = A.Rotation_EQD_EQJ(date),
+    axis = (v) =>
+      ecl(A.RotateVector(rot, new A.Vector(...v, A.MakeTime(date))));
+  const pole = axis([0, 0, 1]),
+    g = A.SiderealTime(date) * 15 * D;
+  return {
+    earth,
+    moon,
+    pole,
+    zero: axis([cos(g), sin(g), 0]),
+    sun: A.SunPosition(date).elon,
+  };
 }
 // Uniform space motion approximation. Rates in mas / Julian year, mu-alpha includes cos(delta).
-const stars=[['Aldebaran',68.98016,16.50930,63,-189,66],['Capella',79.17233,45.99799,75,-427,43],['Polaris',37.95456,89.26411,44,-12,433],['Spica',201.29825,-11.16132,-42,-31,250]]
-function star(i,y){
- let [,a,b,u,v]=stars[i],t=(y-2000)/3600000
- a*=D;b*=D
- return unit(sum([cos(a)*cos(b),sin(a)*cos(b),sin(b)],mul([-u*sin(a)-v*cos(a)*sin(b),u*cos(a)-v*sin(a)*sin(b),v*cos(b)],t*D)))
+const stars = [
+  ["Aldebaran", 68.98016, 16.5093, 63, -189, 66],
+  ["Capella", 79.17233, 45.99799, 75, -427, 43],
+  ["Polaris", 37.95456, 89.26411, 44, -12, 433],
+  ["Spica", 201.29825, -11.16132, -42, -31, 250],
+];
+function star(i, y) {
+  let [, a, b, u, v] = stars[i],
+    t = (y - 2000) / 3600000;
+  a *= D;
+  b *= D;
+  return unit(
+    sum(
+      [cos(a) * cos(b), sin(a) * cos(b), sin(b)],
+      mul(
+        [
+          -u * sin(a) - v * cos(a) * sin(b),
+          u * cos(a) - v * sin(a) * sin(b),
+          v * cos(b),
+        ],
+        t * D,
+      ),
+    ),
+  );
 }
-function offsets(y,s){
- function anchor(i,deg){
-  let [x,j,k]=star(i,y),a=84381.406*D/3600,r=[x,j*cos(a)+k*sin(a),k*cos(a)-j*sin(a)]
-  return mod(atan2(dot(r,cross(s.e,s.q)),dot(r,s.q))/D-deg)
- }
- return [0,anchor(3,180),anchor(0,45),mod(s.ph+offs[1]),mod(s.ph+offs[2]),0]
+function offsets(y, s) {
+  function anchor(i, deg) {
+    let [x, j, k] = star(i, y),
+      a = (84381.406 * D) / 3600,
+      r = [x, j * cos(a) + k * sin(a), k * cos(a) - j * sin(a)];
+    return mod(atan2(dot(r, cross(s.e, s.q)), dot(r, s.q)) / D - deg);
+  }
+  return [
+    0,
+    anchor(3, 180),
+    anchor(0, 45),
+    mod(s.ph + offs[1]),
+    mod(s.ph + offs[2]),
+    0,
+  ];
 }
-function observe(date,lat,lon,height){
- const observer=new A.Observer(lat,lon,height),y=epoch(+date)
- let list=['Sun','Moon']
- stars.forEach(([name,,,,,distance],i)=>{
-  const [x,b,z]=star(i,y)
-  A.DefineStar('Star'+(i+1),mod(atan2(b,x)/D)/15,Math.asin(z)/D,distance)
-  list.push(name)
- })
- return list.map((name,i)=>{
-  const eq=A.Equator(i<2?name:'Star'+(i-1),date,observer,true,true)
-  let {azimuth:az,altitude:alt}=A.Horizon(date,observer,eq.ra,eq.dec,'normal')
-  return {name,az,alt}
- })
+function observe(date, lat, lon, height) {
+  const observer = new A.Observer(lat, lon, height),
+    y = epoch(+date);
+  let list = ["Sun", "Moon"];
+  stars.forEach(([name, , , , , distance], i) => {
+    const [x, b, z] = star(i, y);
+    A.DefineStar(
+      "Star" + (i + 1),
+      mod(atan2(b, x) / D) / 15,
+      Math.asin(z) / D,
+      distance,
+    );
+    list.push(name);
+  });
+  return list.map((name, i) => {
+    const eq = A.Equator(
+      i < 2 ? name : "Star" + (i - 1),
+      date,
+      observer,
+      true,
+      true,
+    );
+    let { azimuth: az, altitude: alt } = A.Horizon(
+      date,
+      observer,
+      eq.ra,
+      eq.dec,
+      "normal",
+    );
+    return { name, az, alt };
+  });
 }
-function separation(a,b){
- return acos(clamp(sin(a.alt*D)*sin(b.alt*D)+cos(a.alt*D)*cos(b.alt*D)*cos((a.az-b.az)*D),-1,1))/D
+function separation(a, b) {
+  return (
+    acos(
+      clamp(
+        sin(a.alt * D) * sin(b.alt * D) +
+          cos(a.alt * D) * cos(b.alt * D) * cos((a.az - b.az) * D),
+        -1,
+        1,
+      ),
+    ) / D
+  );
 }
-export {A,AU,epoch,dateOf,day,model,skyName,names,lookup,yuga,y0,system,observe,separation,offsets,ecl,mag,D,T,mod,dot,cross,mul,sum,unit,mix,clamp}
+export {
+  A,
+  AU,
+  epoch,
+  dateOf,
+  day,
+  model,
+  skyName,
+  names,
+  lookup,
+  yuga,
+  y0,
+  system,
+  observe,
+  separation,
+  offsets,
+  ecl,
+  mag,
+  D,
+  T,
+  mod,
+  dot,
+  cross,
+  mul,
+  sum,
+  unit,
+  mix,
+  clamp,
+};
+
+// Rigid, axisymmetric top. The vectors are instantaneous changes in spin direction,
+// in arcseconds per day, not a secular rate of ecliptic longitude.
+export function torque({ pole, earth, moon }) {
+  function term(r, gm) {
+    const n = unit(r);
+    const rate = (3 * gm * 0.0032738) / ((mag(r) * AU) ** 3 * 7.292115e-5);
+    return mul(cross(n, pole), (dot(n, pole) * rate * 86400 * 3600) / D);
+  }
+  const sun = term(mul(earth, -1), 132712440000),
+    luna = term(moon, 4902.8);
+  return [mag(sun), mag(luna), mag(sum(sun, luna))];
+}
