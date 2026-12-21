@@ -129,3 +129,132 @@ for (let year = -25000; year <= 29000; year += 100) {
 console.log(
   "USNO phases, DE421 observer view, reversible orbit guides and Great Year ticks passed",
 );
+
+import {
+  lunarRoll,
+  lunarCoordinates,
+  lunarPoint,
+  sunlight,
+  cross,
+  mix,
+} from "./sky.mjs";
+// Mean Earth/mean rotation frame from JPL DE421, evaluated geometrically
+// with Skyfield. The last angle is lunar north clockwise from local up.
+const landmarks = [
+  [
+    "2026-12-22T00:00:00Z",
+    -4.62231,
+    -6.55523,
+    -4.13146,
+    -6.00296,
+    24.47975,
+    -1.24107,
+    -41.17081,
+  ],
+  [
+    "2026-12-24T01:28:00Z",
+    -0.45314,
+    -5.07248,
+    0.2289,
+    -4.60361,
+    -0.50979,
+    -1.19096,
+    -55.13285,
+  ],
+  [
+    "2026-12-17T05:42:00Z",
+    -7.64136,
+    -3.57826,
+    -8.51743,
+    -3.24611,
+    82.30112,
+    -1.33597,
+    68.98581,
+  ],
+  [
+    "2026-03-03T11:33:00Z",
+    4.74313,
+    0.49341,
+    4.3188,
+    1.33915,
+    4.79985,
+    0.13848,
+    26.45165,
+  ],
+  [
+    "2031-05-04T18:41:25Z",
+    -6.08978,
+    4.87836,
+    -5.38532,
+    5.19069,
+    24.99902,
+    0.43404,
+    -65.82136,
+  ],
+  [
+    "2031-08-08T01:13:06Z",
+    7.76791,
+    -3.48214,
+    7.96953,
+    -2.61146,
+    -58.88327,
+    -1.52275,
+    -12.85283,
+  ],
+  [
+    "2031-11-11T15:42:52Z",
+    -5.44851,
+    4.46354,
+    -5.30504,
+    5.18999,
+    -144.92692,
+    -0.01473,
+    -11.21613,
+  ],
+];
+for (const [iso, ...expected] of landmarks) {
+  const date = new Date(iso),
+    c = moonView(system(date), date, site);
+  const { frame, front, toEarth, light } = c;
+  for (const [i, v] of [toEarth, front, light].entries()) {
+    const { lat, lon } = lunarCoordinates(frame, v);
+    near(lon, expected[2 * i], 0.01);
+    near(lat, expected[2 * i + 1], 0.01);
+    near(dot(v, lunarPoint(frame, lat, lon)), 1, 1e-10);
+  }
+  const r = [-Math.sin(c.az), Math.cos(c.az), 0],
+    u = cross(front, r);
+  const right = mix(r, u, -lunarRoll(c)),
+    up = mix(u, r, lunarRoll(c));
+  near(dot(right, c.zenith), 0, 1e-10);
+  assert.ok(dot(up, c.zenith) > 0);
+  near(
+    Math.atan2(dot(right, frame.pole), dot(up, frame.pole)) / D,
+    expected[6],
+    0.01,
+  );
+  const lunarRight = mix(r, u, -lunarRoll({ ...c, zenith: frame.pole }));
+  assert.ok(dot(lunarRight, lunarPoint(frame, 16.18, 59.1)) > 0); // Crisium east
+  assert.ok(dot(lunarRight, lunarPoint(frame, 9.62, -20.08)) < 0); // Copernicus west
+  assert.ok(dot(front, lunarPoint(frame, -20.38, 128.97)) < 0); // far side
+}
+for (const [time, kind] of [
+  ["07:00", null],
+  ["09:20", "Penumbral"],
+  ["10:20", "Partial"],
+  ["11:33", "Total"],
+  ["16:00", null],
+]) {
+  const date = new Date("2026-03-03T" + time + "Z");
+  const { shadow } = moonView(system(date), date, site);
+  assert.equal(shadow?.kind ?? null, kind);
+  if (shadow) {
+    near(sunlight(shadow, shadow.umbra), 0, 1e-12);
+    near(sunlight(shadow, shadow.penumbra), 1, 1e-12);
+    const f = sunlight(shadow, shadow.earth);
+    assert.ok(f > 0.5 && f < 0.6);
+  }
+}
+console.log(
+  "DE421 lunar axes, local zenith, landmarks and March 2026 eclipse passed",
+);

@@ -1,5 +1,5 @@
+import { shadeLunarPixel, landmarks } from "./lunar.js";
 import {
-  A,
   orbitGuide,
   ringPoint,
   D,
@@ -15,8 +15,6 @@ import {
   mag,
   clamp,
   model,
-  ecl,
-  day,
 } from "./sky.mjs";
 import { feature } from "topojson-client";
 import atlas from "world-atlas/land-50m.json";
@@ -94,7 +92,6 @@ function surface() {
       img[z + 2] =
         (l ? 107 + 5 * dry : 146) * f * (1 - t) * (1 - ice) +
         250 * (ice + t - ice * t);
-      img[z + 3] = Math.min(255, Math.max(0, 140 + field[n] * 80 + rng() * 22));
     }
   return img;
 }
@@ -115,8 +112,10 @@ function sphere(ctx, rad, P, X, L, k, lunar, moving) {
     globe.width = globe.height = N;
     buf = gc.createImageData(N, N);
   }
+  const terrainStep = Math.max(1, Math.round(2560 / (Math.PI * N)));
   let data = buf.data,
     Y = cross(P, X),
+    E = cross(L, P),
     f = 1 / (k * k) - 1,
     a = 1 + f * P[2] * P[2];
   for (let j = 0; j < N; j++)
@@ -142,23 +141,34 @@ function sphere(ctx, rad, P, X, L, k, lunar, moving) {
         x * Y[0] + y * Y[1] + z * Y[2],
         x * X[0] + y * X[1] + z * X[2],
       );
-      let m =
-        4 *
-        (clamp(
-          floor(360 - (asin(clamp(u / k, -1, 1)) * 720) / Math.PI),
-          0,
-          719,
-        ) *
-          1440 +
-          (floor(720 + (lon * 720) / Math.PI) % 1440));
-      let lit = 0.095 + 1.08 * sqrt(Math.max(0, light)),
-        rim = (1 - nz * il) ** 3 * (0.38 + 0.62 * lit);
       if (lunar) {
-        let l = lit * pixels[m + 3];
-        data[t] = l * 1.13;
-        data[t + 1] = l * 1.09;
-        data[t + 2] = l;
+        shadeLunarPixel(
+          data,
+          t,
+          lon,
+          u,
+          x,
+          y,
+          z,
+          light,
+          P,
+          L,
+          E,
+          lunar.shadow,
+          terrainStep,
+        );
       } else {
+        let m =
+          4 *
+          (clamp(
+            floor(360 - (asin(clamp(u / k, -1, 1)) * 720) / Math.PI),
+            0,
+            719,
+          ) *
+            1440 +
+            (floor(720 + (lon * 720) / Math.PI) % 1440));
+        let lit = 0.095 + 1.08 * sqrt(Math.max(0, light)),
+          rim = (1 - nz * il) ** 3 * (0.38 + 0.62 * lit);
         data[t] = pixels[m] * lit + rim * 90 + 3;
         data[t + 1] = pixels[m + 1] * lit + rim * 178 + 8;
         data[t + 2] = pixels[m + 2] * lit + rim * 245 + 18;
@@ -200,9 +210,12 @@ export function draw(
     g.fillStyle = "rgba(202,220,255," + (0.1 + 0.68 * o) + ")";
     g.fillRect(x * w, y * h, r, r);
   }
-  const right = [-sin(az), cos(az), 0],
-    up = [-sin(el) * cos(az), -sin(el) * sin(az), cos(el)],
-    front = cross(right, up);
+  const baseRight = [-sin(az), cos(az), 0],
+    baseUp = [-sin(el) * cos(az), -sin(el) * sin(az), cos(el)],
+    front = cross(baseRight, baseUp),
+    roll = moonCamera?.roll || 0,
+    right = mix(baseRight, baseUp, -roll),
+    up = mix(baseUp, baseRight, roll);
   const proj = (v) => [dot(v, right), dot(v, up), dot(v, front)],
     size = Math.min(w, h) * zoom;
   const pos = (v, f) => [dot(v, right) * f, -dot(v, up) * f];
@@ -285,18 +298,24 @@ export function draw(
     return;
   }
   if (view === 4) {
-    let q = unit(sys.moon),
-      z = unit(cross(q, unit(ecl(A.GeoMoon(new Date(+date + day))))));
+    const { frame, shadow } = moonCamera;
     sphere(
       g,
       R,
-      proj(z),
-      proj(mul(q, -1)),
+      proj(frame.pole),
+      proj(frame.zero),
       proj(moonCamera.light),
       1,
-      true,
+      {
+        shadow: shadow && {
+          ...shadow,
+          axis: proj(shadow.axis),
+          lateral: proj(shadow.lateral),
+        },
+      },
       moving,
     );
+    landmarks(g, moonCamera, proj, R, w, h);
     return;
   }
   // Draw the far half before the globe, then the near half over it.

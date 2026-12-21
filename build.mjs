@@ -3,6 +3,7 @@ import { readFileSync as read, writeFileSync, mkdirSync } from "node:fs";
 let js = (
   await build({
     entryPoints: ["app.js"],
+    loader: { ".jpg": "dataurl" },
     write: false,
     bundle: true,
     minify: true,

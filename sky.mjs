@@ -260,6 +260,10 @@ export function moonView(sys, date, site) {
     );
   return {
     front,
+    zenith,
+    frame: lunarFrame(date),
+    shadow: earthShadow(sys),
+    toEarth: unit(mul(sys.moon, -1)),
     light,
     az: atan2(front[1], front[0]),
     el: Math.asin(front[2]),
@@ -311,4 +315,70 @@ export function ringPoint(e, angle) {
   const x = cos(angle),
     y = sin(angle);
   return unit([x, y, -(e[0] * x + e[1] * y) / e[2]]);
+}
+
+// IAU rotational elements. W rotates from the ascending node on the
+// J2000 equator to the lunar prime meridian, around the north pole.
+export function lunarFrame(date) {
+  const axis = A.RotationAxis("Moon", date);
+  const pole = unit(ecl(axis.north));
+  const node = unit(cross(ecl(new A.Vector(0, 0, 1, axis.north.t)), pole));
+  const zero = mix(node, cross(pole, node), mod(axis.spin) * D);
+  return { pole, zero, east: cross(pole, zero) };
+}
+export function lunarCoordinates(frame, direction) {
+  return {
+    lon: atan2(dot(direction, frame.east), dot(direction, frame.zero)) / D,
+    lat: Math.asin(clamp(dot(direction, frame.pole), -1, 1)) / D,
+  };
+}
+export function lunarPoint(frame, lat, lon) {
+  return mix(mix(frame.zero, frame.east, lon * D), frame.pole, lat * D);
+}
+
+// Rotate the sky about the line of sight so the site's zenith points up.
+export function lunarRoll(camera) {
+  if (!camera.zenith) return 0;
+  const right = [-sin(camera.az), cos(camera.az), 0];
+  const up = cross(camera.front, right);
+  const x = dot(camera.zenith, right),
+    y = dot(camera.zenith, up);
+  return Math.hypot(x, y) < 1e-8 ? 0 : atan2(x, y);
+}
+
+// Approximate circular shadow cones across the Moon. Distances in km.
+// The cone axis points from the Sun through Earth's center.
+export function earthShadow(sys) {
+  const axis = unit(sys.earth);
+  const d = dot(axis, sys.moon) * AU;
+  if (d <= 0) return null;
+  const lateral = sum(mul(sys.moon, AU), mul(axis, -d));
+  const f = d / (mag(sys.earth) * AU);
+  const earth = 6371 * (1 + f),
+    sun = 695700 * f,
+    radius = 1737.4;
+  const offset = mag(lateral),
+    umbra = earth - sun,
+    penumbra = earth + sun;
+  if (offset > penumbra + radius) return null;
+  const kind =
+    offset + radius <= umbra
+      ? "Total"
+      : offset - radius < umbra
+        ? "Partial"
+        : "Penumbral";
+  return { axis, lateral, earth, sun, umbra, penumbra, kind };
+}
+
+// Visible area fraction of the solar disk from a surface point in the shadow.
+export function sunlight(shadow, distance) {
+  const { earth: r, sun: s, umbra, penumbra } = shadow;
+  if (distance <= umbra) return 0;
+  if (distance >= penumbra) return 1;
+  const x = (distance * distance + s * s - r * r) / (2 * distance);
+  const overlap =
+    s * s * acos(clamp(x / s, -1, 1)) +
+    r * r * acos(clamp((distance - x) / r, -1, 1)) -
+    distance * sqrt(Math.max(0, s * s - x * x));
+  return clamp(1 - overlap / (Math.PI * s * s), 0, 1);
 }

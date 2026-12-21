@@ -1,6 +1,9 @@
 import {
   torque,
   moonView,
+  lunarCoordinates,
+  lunarPoint,
+  lunarRoll,
   A,
   AU,
   day,
@@ -23,6 +26,7 @@ import {
   cross,
   mag,
 } from "./sky.mjs";
+import { prepareMaps, features } from "./lunar.js";
 import { draw } from "./render.js";
 const $ = (id) => document.getElementById(id),
   on = (id, f) => ($(id).onclick = f),
@@ -37,6 +41,7 @@ let ms = Date.now(),
   y = epoch(ms),
   view = 3,
   tracking = false,
+  roll = 0,
   run = 0,
   az,
   el,
@@ -189,6 +194,57 @@ function site() {
     ? new A.Observer(lat, lon, height)
     : null;
 }
+for (const [name] of features) $("feature").add(new Option(name, name));
+$("feature").onchange = () => {
+  zoom = 1;
+  redraw();
+};
+$("orientation").onchange = () => {
+  tracking = true;
+  redraw();
+};
+on("eclipse", () => {
+  ms = Date.parse("2026-03-03T11:33:00Z");
+  y = epoch(ms);
+  select(4);
+  $("rate").value = "600";
+  window.scrollTo(0, 0);
+});
+function lunarReadings(camera) {
+  const { frame, front, toEarth, light, shadow, zenith } = camera;
+  const format = ({ lon, lat }) =>
+    Math.abs(lon).toFixed(2) +
+    "°" +
+    (lon < 0 ? "W" : "E") +
+    "  " +
+    Math.abs(lat).toFixed(2) +
+    "°" +
+    (lat < 0 ? "S" : "N");
+  const location = (v) => format(lunarCoordinates(frame, v));
+  stats("lunarStats", [
+    ["Earth center", location(toEarth)],
+    ...(zenith ? [["Observer", location(front)]] : []),
+    ["Sun", location(light)],
+    ["Earth’s shadow", shadow ? shadow.kind + " eclipse" : "None"],
+  ]);
+  const target = features.find(([name]) => name === camera.feature);
+  let text = "";
+  if (target) {
+    const [name, lat, lon] = target;
+    const direction = lunarPoint(frame, lat, lon);
+    const sight = dot(direction, front);
+    const status =
+      sight <= 0
+        ? "Beyond the limb from Earth"
+        : dot(direction, light) <= 0
+          ? "Lunar night"
+          : shadow
+            ? "Check eclipse shadow"
+            : "Sunlit";
+    text = name + " · " + format({ lat, lon }) + " · " + status;
+  }
+  txt("landmarkInfo", text);
+}
 function redraw() {
   let s = model(y),
     date = new Date(ms),
@@ -197,9 +253,21 @@ function redraw() {
     a = age(y, s);
   forces(sys);
   const camera = view === 4 ? moonView(sys, date, site()) : null;
-  if (camera && tracking) {
-    az = camera.az;
-    el = camera.el;
+  if (camera) {
+    if (tracking) {
+      az = camera.az;
+      el = camera.el;
+      const mode = $("orientation").value;
+      roll =
+        mode === "sky"
+          ? lunarRoll(camera)
+          : mode === "lunar"
+            ? lunarRoll({ ...camera, zenith: camera.frame.pole })
+            : 0;
+    }
+    camera.roll = roll;
+    camera.feature = $("feature").value;
+    lunarReadings(camera);
   }
   draw(
     $("cv"),
@@ -259,7 +327,7 @@ function redraw() {
       ...sunPosition(sys, s, off),
       [
         camera?.altitude != null
-          ? "Moon lit · observer"
+          ? "Moon phase · site"
           : "Moon lit · geocentric",
         (
           100 *
@@ -331,11 +399,17 @@ function redraw() {
           : camera?.altitude == null
             ? "Earth center · Check the coordinates under Observe to restore the surface view."
             : (100 * camera.fraction).toFixed(1) +
-              "% lit · " +
+              (camera.shadow
+                ? "% phase · " + camera.shadow.kind + " lunar eclipse · "
+                : "% lit · ") +
               (camera.altitude < 0
                 ? "Below horizon"
                 : "Altitude " + camera.altitude.toFixed(1) + "°") +
-              " · Ecliptic north up. Change location in Observe.",
+              " · " +
+              ($("orientation").value === "sky"
+                ? "Zenith up"
+                : $("orientation").selectedOptions[0].text) +
+              ". Change location in Observe.",
       ][view],
   );
   txt("play", run === 1 ? "Pause" : "Play");
@@ -374,6 +448,7 @@ function select(i) {
     b.setAttribute("aria-pressed", selected);
   }
   $("fromEarth").hidden = i !== 4;
+  $("lunarPanel").hidden = $("lunarReadout").hidden = i !== 4;
   $("bulge").hidden = i !== 0 && i !== 3;
   $("guide").hidden = i === 4;
   const rates = deep()
@@ -425,6 +500,7 @@ on("fromEarth", () => {
 });
 on("top", () => {
   tracking = false;
+  roll = 0;
   el = 1.57;
   redraw();
 });
@@ -471,7 +547,7 @@ $("year").onkeydown = (e) => {
 };
 let cv = $("cv");
 cv.onpointerdown = (e) => {
-  drag = [e.clientX, e.clientY, az, el];
+  drag = [e.clientX, e.clientY, az, el, roll];
   cv.setPointerCapture(e.pointerId);
 };
 cv.onpointermove = (e) => {
@@ -479,8 +555,12 @@ cv.onpointermove = (e) => {
     if (tracking && Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 4)
       return;
     tracking = false;
-    az = drag[2] - (e.clientX - drag[0]) * 0.009;
-    el = clamp(drag[3] + (e.clientY - drag[1]) * 0.009, -1.57, 1.57);
+    const dx = e.clientX - drag[0],
+      dy = e.clientY - drag[1],
+      c = Math.cos(drag[4]),
+      s = Math.sin(drag[4]);
+    az = drag[2] - (c * dx - s * dy) * 0.009;
+    el = clamp(drag[3] + (c * dy + s * dx) * 0.009, -1.57, 1.57);
     redraw();
   }
 };
@@ -512,6 +592,17 @@ document.onvisibilitychange = () => {
   }
 };
 select(3);
+prepareMaps().then(
+  () => {
+    $("textureStatus").hidden = true;
+    if (view === 4) redraw();
+  },
+  () =>
+    txt(
+      "textureStatus",
+      "Lunar map unavailable. Displaying simplified shading.",
+    ),
+);
 requestAnimationFrame(tick);
 let record;
 function compare() {
