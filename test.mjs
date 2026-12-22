@@ -7,6 +7,7 @@ import {
   separation,
   A,
   AU,
+  ecl,
   mag,
   system,
   dot,
@@ -103,6 +104,7 @@ for (const [iso, fraction, altitude] of [
   near(dot(front, view.front), 1, 1e-12);
   near((1 + dot(front, view.light)) / 2, fraction, 0.0001);
 }
+const distance = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]));
 for (const solar of [true, false]) {
   const span = day * (solar ? 20 : 2);
   const boundary =
@@ -111,13 +113,71 @@ for (const solar of [true, false]) {
   const after = orbitGuide(new Date(boundary + 1), solar);
   assert.equal(before.marks.length, 12);
   for (const [i, mark] of before.marks.entries()) {
-    assert.deepEqual(mark.point, after.marks[i].point);
+    if (solar) assert.deepEqual(mark.point, after.marks[i].point);
+    else near(distance(mark.point, after.marks[i].point), 0, 0.01);
     near(mark.opacity, after.marks[i].opacity, 0.000001);
   }
   orbitGuide(new Date("1937-05-11"), solar);
   orbitGuide(new Date("2099-01-01"), solar);
   assert.deepEqual(orbitGuide(new Date(boundary - 1), solar), before);
 }
+// Check the instantaneous guide against the ephemeris in J2000 ecliptic km.
+const moonAt = (ms) => ecl(A.GeoMoon(new Date(ms))).map((x) => x * AU);
+function checkEllipse(ms) {
+  const { path, marks, ascending, descending, longitude, inclination } =
+    orbitGuide(new Date(ms), false);
+  assert.deepEqual(path[0], path.at(-1));
+  const moon = moonAt(ms);
+  assert.ok(path.some((p) => distance(p, moon) < 1e-5));
+  for (let i = 1; i < path.length; i++)
+    assert.ok(distance(path[i - 1], path[i]) < 12000);
+  for (const node of [ascending, descending]) {
+    assert.ok(path.includes(node));
+    near(node[2], 0, 1e-8);
+  }
+  near(
+    dot(ascending, descending) / (mag(ascending) * mag(descending)),
+    -1,
+    1e-10,
+  );
+  near(
+    mod(Math.atan2(ascending[1], ascending[0]) / D - longitude + 180),
+    180,
+    1e-9,
+  );
+  assert.ok(inclination > 4 && inclination < 6);
+  for (const [
+    i,
+    {
+      point: [x, y],
+    },
+  ] of marks.entries())
+    near(mod(Math.atan2(y, x) / D - i * 30 + 180), 180, 1e-9);
+}
+checkEllipse(Date.UTC(1900, 0, 1));
+checkEllipse(Date.UTC(2100, 0, 1));
+let crossings = [0, 0];
+for (let ms = Date.UTC(2026, 0, 1); ms < Date.UTC(2027, 0, 1); ms += day) {
+  checkEllipse(ms);
+  // Find crossings without using the ellipse or its node longitudes.
+  let lo = ms - day,
+    hi = ms;
+  const up = moonAt(hi)[2] > 0;
+  if (moonAt(lo)[2] > 0 === up) continue;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (moonAt(mid)[2] > 0 === up) hi = mid;
+    else lo = mid;
+  }
+  const guide = orbitGuide(new Date(hi), false);
+  near(distance(moonAt(hi), up ? guide.ascending : guide.descending), 0, 0.01);
+  crossings[up ? 0 : 1]++;
+}
+assert.ok(crossings.every((n) => n >= 13));
+console.log(
+  "Closed lunar guides and 2026 ascending/descending crossings passed",
+  crossings,
+);
 for (let year = -198000; year <= 202000; year += 100) {
   const { e } = model(year);
   for (let i = 0; i < 360; i += 30) {

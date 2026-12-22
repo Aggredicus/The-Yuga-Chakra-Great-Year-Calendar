@@ -271,21 +271,66 @@ export function moonView(sys, date, site) {
   };
 }
 
-// Rolling trajectory with a fixed J2000 time grid. Only the ends of the
-// window move between grid steps. All samples are actual ephemeris positions.
-const caches = [new Map(), new Map()];
-export function orbitGuide(date, solar) {
+// Instantaneous two-body ellipse in the fixed J2000 ecliptic frame.
+// Work in AU and days until converting the guide points to km.
+function lunarGuide(date, r) {
+  const state = A.GeoMoonState(date);
+  const v = ecl(new A.Vector(state.vx, state.vy, state.vz, state.t));
+  const mu = A.MassProduct("Earth") + A.MassProduct("Moon");
+  const h = cross(r, v),
+    normal = unit(h);
+  const p = dot(h, h) / mu;
+  const ecc = sum(mul(cross(v, h), 1 / mu), mul(unit(r), -1));
+  const point = (u) => mul(u, (AU * p) / (1 + dot(ecc, u)));
+
+  // k × h points at the south-to-north crossing. The opposite direction
+  // generally has a different radius because Earth lies at a focus.
+  const north = unit(cross([0, 0, 1], normal));
+  const tangent = cross(normal, north);
+  const ascending = point(north),
+    descending = point(mul(north, -1));
+  const path = [];
+  const count = 240;
+  const index = floor(
+    (mod(atan2(dot(r, tangent), dot(r, north)), T) / T) * count,
+  );
+  for (let i = 0; i < count; i++) {
+    path.push(
+      i === 0
+        ? ascending
+        : i === count / 2
+          ? descending
+          : point(mix(north, tangent, (i * T) / count)),
+    );
+    if (i === index) path.push(mul(r, AU));
+  }
+  path.push(ascending);
+  // Fixed longitude ticks avoid jumps as the ellipse and its apsides move.
+  const marks = Array.from({ length: 12 }, (_, i) => ({
+    point: point(ringPoint(normal, (i * T) / 12)),
+    opacity: 1,
+  }));
+  return {
+    path,
+    marks,
+    ascending,
+    descending,
+    longitude: mod(atan2(north[1], north[0]) / D),
+    inclination: acos(clamp(normal[2], -1, 1)) / D,
+  };
+}
+
+const cache = new Map();
+export function orbitGuide(date, solar, moon) {
+  if (!solar) return lunarGuide(date, moon ?? ecl(A.GeoMoon(date)));
+  // Solar view retains its rolling trajectory on the fixed J2000 time grid.
   const n = 240,
-    step = (day * (solar ? 365.256 : 27.322)) / n;
-  const cache = caches[Number(solar)];
+    step = (day * 365.256) / n;
   const at = (i) => {
     if (!cache.has(i)) {
       if (cache.size >= 3 * n) cache.delete(cache.keys().next().value);
       const t = new Date(J + i * step);
-      cache.set(
-        i,
-        mul(ecl(solar ? A.HelioVector("Earth", t) : A.GeoMoon(t)), AU),
-      );
+      cache.set(i, mul(ecl(A.HelioVector("Earth", t)), AU));
     }
     return cache.get(i);
   };

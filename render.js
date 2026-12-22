@@ -222,9 +222,10 @@ export function draw(
   const teal = "#73eed5",
     gold = "#ffd082",
     lilac = "#beacff";
-  function line(pts, color, n = 1, dash = []) {
+  function line(pts, color, n = 1, dash = [], closed = false) {
     g.beginPath();
     for (let [x, y] of pts) g.lineTo(x, y);
+    if (closed) g.closePath();
     g.strokeStyle = color;
     g.lineWidth = n;
     g.setLineDash(dash);
@@ -260,13 +261,15 @@ export function draw(
     k = 1 - (1 - 6356.752314 / 6378.137) * (big ? 35 : 1);
   if (lunar || solar) {
     const scale = (size * 0.407) / (solar ? AU : 421000);
-    const { path, marks } = orbitGuide(date, solar);
+    const { path, marks } = lunar ? sys.orbit : orbitGuide(date, true);
     let earth = solar ? pos(sys.earth, scale * AU) : [0, 0],
       moon = pos(solar ? sum(sys.earth, sys.moon) : sys.moon, scale * AU);
     line(
       path.map((v) => pos(v, scale)),
       "#a5c6e7a0",
       1.25,
+      [],
+      lunar,
     );
     if (grid)
       for (const { point, opacity } of marks)
@@ -276,9 +279,53 @@ export function draw(
       glow([0, 0], size * 0.06, "#ffca5f");
       circle([0, 0], 695700 * scale, "#fffce4");
       tag([0, 0], "Sun", gold);
-    } else {
+    } else if (grid) {
+      const north = pos(sys.orbit.ascending, scale);
+      const south = pos(sys.orbit.descending, scale);
+      const sun = pos(L, size * 0.29);
+      line([south, north], "#8abed687", 1, [5, 5]);
       line([[0, 0], pos(L, size * 0.36)], "#ffc57577", 1, [3, 5]);
-      tag(pos(L, size * 0.34), "To Sun", gold);
+      tag(sun, "To Sun", gold);
+      // Offset the captions from the orbit so a Moon at a node stays legible.
+      function node([x, y], sign, label, color) {
+        if (Math.abs(x) > w / 2 + 5 || Math.abs(y) > h / 2 + 5) return;
+        g.beginPath();
+        g.moveTo(x, y - 6 * sign);
+        g.lineTo(x - 5, y + 4 * sign);
+        g.lineTo(x + 5, y + 4 * sign);
+        g.closePath();
+        g.fillStyle = color;
+        g.strokeStyle = "#071421";
+        g.lineWidth = 2;
+        g.stroke();
+        g.fill();
+        const tx = clamp(x, -w / 2 + 38, w / 2 - 38);
+        const candidates = [
+          -sign * 19,
+          sign * 19,
+          -sign * 38,
+          sign * 38,
+          -sign * 57,
+        ];
+        const ty = candidates
+          .map((d) => y + d)
+          .find(
+            (t) =>
+              t > -h / 2 + 10 &&
+              t < h / 2 - 49 &&
+              [earth, moon, sun].every(
+                ([a, b]) => Math.abs(a - tx) > 80 || Math.abs(b - t) > 16,
+              ),
+          );
+        if (ty === undefined) return;
+        g.font = "600 11px system-ui";
+        g.textAlign = "center";
+        g.lineWidth = 3;
+        g.strokeText(label, tx, ty + 4);
+        g.fillText(label, tx, ty + 4);
+      }
+      node(north, 1, "North", "#91dccf");
+      node(south, -1, "South", "#ffbd91");
     }
     for (let [pt, rad, color, name] of [
       [earth, 6378.137, teal, "Earth"],

@@ -1,4 +1,5 @@
 import {
+  orbitGuide,
   torque,
   agreement,
   solstice,
@@ -316,6 +317,7 @@ function redraw() {
     camera.feature = $("feature").value;
     lunarReadings(camera);
   }
+  if (view === 1) sys.orbit = orbitGuide(date, false, sys.moon);
   draw(
     $("cv"),
     view,
@@ -376,6 +378,13 @@ function redraw() {
     let sun = mag(sys.earth),
       moon = mag(sys.moon);
     stats("values", [
+      ...(sys.orbit
+        ? [
+            ["North node · J2000", angle(sys.orbit.longitude)],
+            ["South node · J2000", angle(mod(sys.orbit.longitude + 180))],
+            ["Orbit inclination", angle(sys.orbit.inclination)],
+          ]
+        : []),
       ["Sun distance", sun.toFixed(5) + " AU"],
       ["Moon distance", int(moon * AU) + " km"],
       ["Sun · tropical", angle(sys.sun)],
@@ -446,7 +455,7 @@ function redraw() {
     (notice ? notice + " " : "") +
       [
         "Drag to orbit Earth. The mint axis marks north and the gold line marks the equator. The slider spans one calendar year.",
-        "One lunar month, sampled in equal time steps. Turn off guides to hide location markers.",
+        "The ellipse fits the Moon’s current motion. ▲ North crosses above the J2000 ecliptic, ▼ South crosses below. Dots mark 30° of longitude.",
         "One heliocentric year. Earth and Moon share a marker at this scale. Switch to Lunar orbit to separate them.",
         "The gold ray tracks the March equinox past 30° marks. Drag to inspect the pole over 400,000 years.",
         !tracking
